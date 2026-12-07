@@ -1,8 +1,8 @@
 // Checks on the front-channel half of the authorization code flow.
 // RFC 6749, RFC 7636 (PKCE), RFC 9700 (OAuth 2.0 Security BCP).
 
-import type { Check } from "../types.js";
-import { bytesToBase64Url, sha256, utf8 } from "../util/bytes.js";
+import type { Check } from "../types";
+import { bytesToBase64Url, sha256, utf8 } from "../util/bytes";
 
 export interface AuthorizeRequest {
   endpoint: string;

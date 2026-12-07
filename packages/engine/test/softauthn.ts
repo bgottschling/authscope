@@ -2,7 +2,7 @@
 // assertions, byte for byte the way a browser and authenticator would.
 
 import { Encoder } from "cbor-x";
-import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../src/util/bytes.js";
+import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../src/util/bytes";
 
 const cbor = new Encoder({ mapsAsObjects: false, useRecords: false } as ConstructorParameters<typeof Encoder>[0]);
 

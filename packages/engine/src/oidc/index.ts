@@ -1,2 +1,2 @@
-export * from "./jwt.js";
-export * from "./authorize.js";
+export * from "./jwt";
+export * from "./authorize";

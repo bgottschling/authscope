@@ -1,6 +1,6 @@
 import { SignJWT, exportJWK, generateKeyPair, type JSONWebKeySet } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkAuthorizeRequest, checkIdToken, checkPkcePair, parseAuthorizeUrl, pkceChallengeFor } from "../src/oidc/index.js";
+import { checkAuthorizeRequest, checkIdToken, checkPkcePair, parseAuthorizeUrl, pkceChallengeFor } from "../src/oidc/index";
 
 const ISSUER = "https://idp.authscope.localtest.me/realms/authscope";
 const CLIENT = "authscope-lab";

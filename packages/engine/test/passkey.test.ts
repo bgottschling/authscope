@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checkAssertion, checkRegistration, decodeAttestationObject, derToRaw, parseAuthenticatorData } from "../src/passkey/index.js";
-import { base64UrlToBytes, bytesToBase64Url, fromUtf8, utf8 } from "../src/util/bytes.js";
-import { SoftAuthenticator, randomChallenge, rawToDer } from "./softauthn.js";
+import { checkAssertion, checkRegistration, decodeAttestationObject, derToRaw, parseAuthenticatorData } from "../src/passkey/index";
+import { base64UrlToBytes, bytesToBase64Url, fromUtf8, utf8 } from "../src/util/bytes";
+import { SoftAuthenticator, randomChallenge, rawToDer } from "./softauthn";
 
 const RP = { rpId: "authscope.localtest.me", origin: "https://authscope.localtest.me" };
 const ICLOUD = new Uint8Array([0xfb, 0xfc, 0x30, 0x07, 0x15, 0x4e, 0x4e, 0xcc, 0x8c, 0x0b, 0x6e, 0x02, 0x05, 0x57, 0xd7, 0xbd]);
