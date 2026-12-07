@@ -9,6 +9,6 @@
     "paths": { "@/*": ["./src/*"] },
     "types": ["node"]
   },
-  "include": ["next-env.d.ts", "src", "instrumentation.ts", "next.config.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", "test"],
+  "include": ["next-env.d.ts", "src", "next.config.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", "test"],
   "exclude": ["node_modules"]
 }
