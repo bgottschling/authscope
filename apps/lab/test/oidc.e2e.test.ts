@@ -9,8 +9,10 @@ import { describe, expect, it } from "vitest";
 const LAB = process.env.LAB_URL;
 const USER = process.env.KEYCLOAK_USER;
 const PASSWORD = process.env.KEYCLOAK_PASSWORD;
-const suite = LAB ? describe : describe.skip;
-const signInSuite = LAB && USER && PASSWORD ? describe : describe.skip;
+// LAB_OIDC=0 turns these off where no Keycloak runs (CI).
+const OIDC = LAB && process.env.LAB_OIDC !== "0";
+const suite = OIDC ? describe : describe.skip;
+const signInSuite = OIDC && USER && PASSWORD ? describe : describe.skip;
 
 type FlowEvent = { label: string; status?: string; kind: string; checks?: { id: string; status: string; ruleId?: string }[] };
 
