@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authscope
+  labels:
+    {{- include "authscope.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "authscope.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "authscope.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: authscope
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: lab
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: RP_ID
+              value: {{ .Values.rpId | quote }}
+            - name: OIDC_ISSUER
+              value: {{ .Values.oidc.issuer | quote }}
+            - name: OIDC_CLIENT_ID
+              value: {{ .Values.oidc.clientId | quote }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: OIDC_CLIENT_SECRET } }
+            - name: SESSION_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: SESSION_SECRET } }
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/lab-ca/root-ca.pem
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Values.otel.serviceName | quote }}
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: lab-ca
+              mountPath: /etc/lab-ca
+              readOnly: true
+            - name: next-cache
+              mountPath: /app/apps/lab/.next/cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: lab-ca
+          configMap:
+            name: {{ .Values.rootCaConfigMap }}
+        - name: next-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

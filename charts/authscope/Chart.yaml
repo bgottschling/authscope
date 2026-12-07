@@ -1,0 +1,6 @@
+apiVersion: v2
+name: authscope
+description: The AuthScope lab app (Next.js) that runs and draws passkey and OIDC sign-ins.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

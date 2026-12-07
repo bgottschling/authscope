@@ -1,0 +1,26 @@
+# Each of these must be denied in the policy-test namespace.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged
+  namespace: policy-test
+spec:
+  containers:
+    - name: shell
+      image: busybox:1.37
+      command: ["sleep", "3600"]
+      securityContext:
+        privileged: true
+      resources:
+        limits: { cpu: 100m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-limits
+  namespace: policy-test
+spec:
+  containers:
+    - name: shell
+      image: busybox:1.37
+      command: ["sleep", "3600"]

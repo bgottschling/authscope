@@ -1,0 +1,30 @@
+# Signs with the intermediate CA Terraform loaded into cert-manager/authscope-ca.
+# Its name constraints only allow authscope.localtest.me and its subdomains.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: authscope-ca
+spec:
+  ca:
+    secretName: authscope-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: authscope-tls
+  namespace: gateway
+spec:
+  secretName: authscope-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: authscope-ca
+  dnsNames:
+    - authscope.localtest.me
+    - "*.authscope.localtest.me"
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  # Short on purpose: renewals happen often enough to watch.
+  duration: 720h
+  renewBefore: 168h

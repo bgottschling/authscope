@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (ignored by Git) to override defaults.
+# repo_url      = "https://github.com/<you>/authscope.git"
+# repo_revision = "main"
+# https_port    = 8443

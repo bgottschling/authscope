@@ -1,0 +1,15 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+spec:
+  parentRefs:
+    - name: authscope
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    - grafana.authscope.localtest.me
+  rules:
+    - backendRefs:
+        - name: lgtm
+          port: 3000

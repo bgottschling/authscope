@@ -1,0 +1,18 @@
+{
+  "name": "authscope",
+  "private": true,
+  "description": "Passkey and OIDC sign-ins, drawn step by step, on a Kubernetes platform you build yourself.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "build": "pnpm -r --if-present build",
+    "dev:lab": "pnpm --filter @authscope/lab dev",
+    "dev:site": "pnpm --filter @authscope/site dev",
+    "dev:extension": "pnpm --filter @authscope/extension dev"
+  }
+}

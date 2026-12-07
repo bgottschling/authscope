@@ -1,0 +1,36 @@
+image:
+  repository: ghcr.io/bgottschling/authscope-lab
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# The lab keeps challenges, users and event streams in memory: one replica.
+replicaCount: 1
+
+publicUrl: https://authscope.localtest.me
+hostname: authscope.localtest.me
+# Passkeys are scoped to this RP ID; it must be the page's host or a parent of it.
+rpId: authscope.localtest.me
+
+oidc:
+  issuer: https://idp.authscope.localtest.me/realms/authscope
+  clientId: authscope-lab
+
+# Secret with OIDC_CLIENT_SECRET and SESSION_SECRET (sealed in gitops/platform/authscope).
+secretName: authscope
+
+# ConfigMap with the lab's root CA (made by Terraform), so Node trusts the
+# gateway's certificate when it calls Keycloak by its public name.
+rootCaConfigMap: lab-root-ca
+
+otel:
+  endpoint: http://lgtm.observability.svc:4318
+  serviceName: authscope-lab
+
+gateway:
+  name: authscope
+  namespace: gateway
+  sectionName: https
+
+resources:
+  requests: { cpu: 100m, memory: 192Mi }
+  limits: { cpu: "1", memory: 512Mi }

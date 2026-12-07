@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway
+---
+# Where the Gatekeeper proof runs: scripts/prove-policies.sh tries a bad pod here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: policy-test
+  labels:
+    authscope.dev/policy: enforced

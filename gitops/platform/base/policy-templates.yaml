@@ -1,0 +1,90 @@
+# Two Gatekeeper policies, written here rather than pulled from the library,
+# so the Rego is part of the project. Constraints live in gitops/platform/policies.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8snoprivileged
+  annotations:
+    description: Containers must not run privileged or allow privilege escalation.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sNoPrivileged
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.podspec
+
+          # The pod spec inside a Pod, a workload template, or a CronJob.
+          spec := input.review.object.spec { input.review.object.kind == "Pod" }
+          spec := input.review.object.spec.template.spec { input.review.object.kind != "Pod"; input.review.object.kind != "CronJob" }
+          spec := input.review.object.spec.jobTemplate.spec.template.spec { input.review.object.kind == "CronJob" }
+
+          containers[c] { c := spec.containers[_] }
+          containers[c] { c := spec.initContainers[_] }
+          containers[c] { c := spec.ephemeralContainers[_] }
+      rego: |
+        package k8snoprivileged
+
+        import data.lib.podspec
+
+        violation[{"msg": msg}] {
+          c := podspec.containers[_]
+          c.securityContext.privileged == true
+          msg := sprintf("container <%v> must not run privileged", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := podspec.containers[_]
+          c.securityContext.allowPrivilegeEscalation == true
+          msg := sprintf("container <%v> must not allow privilege escalation", [c.name])
+        }
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8srequiredlimits
+  annotations:
+    description: Every container must set the listed resource limits.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRequiredLimits
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            limits:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.podspec
+
+          spec := input.review.object.spec { input.review.object.kind == "Pod" }
+          spec := input.review.object.spec.template.spec { input.review.object.kind != "Pod"; input.review.object.kind != "CronJob" }
+          spec := input.review.object.spec.jobTemplate.spec.template.spec { input.review.object.kind == "CronJob" }
+
+          containers[c] { c := spec.containers[_] }
+          containers[c] { c := spec.initContainers[_] }
+      rego: |
+        package k8srequiredlimits
+
+        import data.lib.podspec
+
+        violation[{"msg": msg}] {
+          c := podspec.containers[_]
+          missing := {r | r := input.parameters.limits[_]; not has_limit(c, r)}
+          count(missing) > 0
+          msg := sprintf("container <%v> has no %v limit", [c.name, concat(" or ", sort(missing))])
+        }
+
+        has_limit(c, r) {
+          c.resources.limits[r]
+        }

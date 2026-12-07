@@ -1,0 +1,28 @@
+node_modules/
+.pnpm-store/
+dist/
+build/
+.next/
+.output/
+.wxt/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+terraform.tfvars
+
+# Local keys: the sealed-secrets key pair and anything else private
+.secrets/
+*.pem
+*.key
+
+.DS_Store
+Thumbs.db
