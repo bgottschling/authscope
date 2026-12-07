@@ -7,6 +7,10 @@ metadata:
   name: authscope
 spec:
   keycloakCRName: keycloak
+  # The import runs as a Job; Gatekeeper requires limits in this namespace.
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
   placeholders:
     CLIENT_SECRET:
       secret: { name: realm-secrets, key: client-secret }

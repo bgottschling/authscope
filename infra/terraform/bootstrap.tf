@@ -5,15 +5,15 @@
 locals {
   secrets_dir = abspath(var.secrets_dir)
 
-  intermediate_ca_cert = "${local.secrets_dir}/intermediate-ca.pem"
-  intermediate_ca_key  = "${local.secrets_dir}/intermediate-ca-key.pem"
-  root_ca_cert         = "${local.secrets_dir}/root-ca.pem"
-  sealing_cert         = "${local.secrets_dir}/sealed-secrets.crt"
-  sealing_key          = "${local.secrets_dir}/sealed-secrets.key"
+  ca_cert      = "${var.mkcert_caroot}/rootCA.pem"
+  ca_key       = "${var.mkcert_caroot}/rootCA-key.pem"
+  root_ca_cert = "${local.secrets_dir}/root-ca.pem"
+  sealing_cert = "${local.secrets_dir}/sealed-secrets.crt"
+  sealing_key  = "${local.secrets_dir}/sealed-secrets.key"
 
   required_files = [
-    local.intermediate_ca_cert,
-    local.intermediate_ca_key,
+    local.ca_cert,
+    local.ca_key,
     local.root_ca_cert,
     local.sealing_cert,
     local.sealing_key,
@@ -24,13 +24,14 @@ resource "terraform_data" "keys_present" {
   lifecycle {
     precondition {
       condition     = alltrue([for f in local.required_files : fileexists(f)])
-      error_message = "Missing keys in ${local.secrets_dir}. Run scripts/bootstrap-keys.sh first."
+      error_message = "Missing keys. Run 'mkcert -install' once, then scripts/bootstrap-keys.sh."
     }
   }
 }
 
-# cert-manager's CA: an intermediate signed by your mkcert root, limited by
-# name constraints to the lab's domain. The mkcert root key never enters the cluster.
+# cert-manager's CA is your mkcert root. mkcert roots carry pathlen:0, so they
+# can't sign an intermediate; the root key itself goes into this Secret (and
+# into local Terraform state). Both stay on this machine.
 resource "kubernetes_namespace_v1" "cert_manager" {
   metadata {
     name = "cert-manager"
@@ -45,9 +46,8 @@ resource "kubernetes_secret_v1" "lab_ca" {
   }
   type = "kubernetes.io/tls"
   data = {
-    "tls.crt" = file(local.intermediate_ca_cert)
-    "tls.key" = file(local.intermediate_ca_key)
-    "ca.crt"  = file(local.root_ca_cert)
+    "tls.crt" = file(local.ca_cert)
+    "tls.key" = file(local.ca_key)
   }
 }
 

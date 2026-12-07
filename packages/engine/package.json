@@ -1,0 +1,31 @@
+{
+  "name": "@authscope/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Decoders and diagnosis rules for SAML, OIDC and passkey sign-ins. Runs in the browser and in Node.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./passkey": "./src/passkey/index.ts",
+    "./oidc": "./src/oidc/index.ts",
+    "./saml": "./src/saml/index.ts",
+    "./util": "./src/util/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "cbor-x": "^1.6.9",
+    "jose": "^6.3.0",
+    "xmldsigjs": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

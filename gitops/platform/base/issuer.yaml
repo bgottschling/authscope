@@ -1,5 +1,4 @@
-# Signs with the intermediate CA Terraform loaded into cert-manager/authscope-ca.
-# Its name constraints only allow authscope.localtest.me and its subdomains.
+# Signs with the mkcert root that Terraform loaded into cert-manager/authscope-ca.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:

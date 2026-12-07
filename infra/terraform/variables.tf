@@ -34,6 +34,11 @@ variable "secrets_dir" {
   default     = "../../.secrets"
 }
 
+variable "mkcert_caroot" {
+  description = "mkcert's folder (mkcert -CAROOT). scripts/bootstrap-keys.sh writes it to local.auto.tfvars."
+  type        = string
+}
+
 variable "https_port" {
   description = "Host port for HTTPS into the gateway."
   type        = number

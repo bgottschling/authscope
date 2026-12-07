@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Makes the machine-specific keys the lab needs, once. Safe to rerun.
 #
-#   .secrets/root-ca.pem               your mkcert root (public part only)
-#   .secrets/intermediate-ca(-key).pem a CA signed by that root, limited by
-#                                      name constraints to the lab's domain;
-#                                      cert-manager signs with this one
+#   .secrets/root-ca.pem               your mkcert root (public part only), which
+#                                      pods trust so they can call the gateway
 #   .secrets/sealed-secrets.{crt,key}  the Sealed Secrets key pair, so sealed
 #                                      files in Git survive a cluster rebuild
+#   infra/terraform/local.auto.tfvars  where mkcert keeps its root, for Terraform
 #
-# Nothing in .secrets/ is ever committed.
+# cert-manager signs the lab's certificates with the mkcert root itself:
+# mkcert roots carry pathlen:0, so they can't delegate to an intermediate CA.
+# That puts the root's private key in the local cluster (and Terraform's local
+# state). Both stay on this machine; see docs/security-notes.md.
+#
+# Nothing in .secrets/ or *.auto.tfvars is committed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DOMAIN="${AUTHSCOPE_DOMAIN:-authscope.localtest.me}"
 mkdir -p "$ROOT/.secrets"
 chmod 700 "$ROOT/.secrets" 2>/dev/null || true
 
@@ -38,37 +41,17 @@ if [[ ! -f "$CAROOT/rootCA.pem" || ! -f "$CAROOT/rootCA-key.pem" ]]; then
 fi
 
 cp "$CAROOT/rootCA.pem" "$OUT/root-ca.pem"
-
-if [[ ! -f "$OUT/intermediate-ca.pem" ]]; then
-  echo "Creating an intermediate CA limited to $DOMAIN"
-  cat >"$OUT/intermediate.ext" <<EOF
-basicConstraints = critical, CA:TRUE, pathlen:0
-keyUsage = critical, keyCertSign, cRLSign
-nameConstraints = critical, permitted;DNS:$DOMAIN
-subjectKeyIdentifier = hash
-authorityKeyIdentifier = keyid:always
-EOF
-  openssl ecparam -name prime256v1 -genkey -noout -out "$OUT/intermediate-ca-key.pem"
-  openssl req -new -key "$OUT/intermediate-ca-key.pem" \
-    -subj "/O=AuthScope lab/CN=AuthScope lab intermediate CA" \
-    -out "$OUT/intermediate.csr"
-  openssl x509 -req -in "$OUT/intermediate.csr" \
-    -CA "$CAROOT/rootCA.pem" -CAkey "$CAROOT/rootCA-key.pem" -CAcreateserial \
-    -days 825 -sha256 -extfile "$OUT/intermediate.ext" \
-    -out "$OUT/intermediate-ca.pem"
-  rm -f "$OUT/intermediate.csr" "$OUT/intermediate.ext" "$CAROOT/rootCA.srl"
-else
-  echo "Intermediate CA already exists"
-fi
+printf 'mkcert_caroot = "%s"\n' "$CAROOT" >"$ROOT/infra/terraform/local.auto.tfvars"
+echo "Recorded mkcert's folder in infra/terraform/local.auto.tfvars"
 
 if [[ ! -f "$OUT/sealed-secrets.key" ]]; then
   echo "Creating the Sealed Secrets key pair"
   openssl req -x509 -nodes -newkey rsa:4096 -days 3650 \
     -keyout "$OUT/sealed-secrets.key" -out "$OUT/sealed-secrets.crt" \
-    -subj "/CN=sealed-secret/O=sealed-secret"
+    -subj "/CN=sealed-secret/O=sealed-secret" 2>/dev/null
 else
   echo "Sealed Secrets key pair already exists"
 fi
 
-chmod 600 "$OUT"/*.key "$OUT"/*-key.pem 2>/dev/null || true
+chmod 600 "$OUT"/*.key 2>/dev/null || true
 echo "Keys are in $OUT"
