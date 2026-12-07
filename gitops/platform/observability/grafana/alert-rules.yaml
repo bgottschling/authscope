@@ -1,0 +1,255 @@
+# Grafana-managed alert rules for the two sign-in SLOs, as multi-window
+# burn-rate alerts (the Google SRE workbook's recipe), plus two black-box
+# alerts from the synthetic prober. Mounted at
+# /otel-lgtm/grafana/conf/provisioning/alerting/authscope.yaml.
+#
+# SLO 1, sign-in success: 99% of legitimate sign-ins (attack="none") succeed.
+#   Error budget 1%. Fast burn: 14.4x over 1h and 5m. Slow burn: 6x over 6h and 30m.
+# SLO 2, sign-in time: 95% of passkey sign-ins finish within 5s (p95 <= 5s).
+#   Budget 5%. Same burn multiples, so thresholds of 72% and 30% slow sign-ins.
+#
+# Each query returns a value only while its condition holds, so "no data"
+# means healthy (noDataState: OK). A minimum-traffic guard keeps one failed
+# sign-in on a quiet lab from paging.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: authscope-slo
+    folder: AuthScope
+    interval: 1m
+    rules:
+      - uid: authscope-signin-success-fast
+        title: Sign-in success SLO burning fast
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 7
+        labels: { severity: page, slo: signin-success }
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of legitimate sign-ins failed over the last hour (budget: 1%)."
+          description: At this rate the 7-day error budget is gone in about half a day. Check the lab's failure reasons in Tempo and the prober's in the dashboard.
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (
+                  (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[1h])) or vector(0))
+                  / sum(rate(authscope_signin_attempts_total{attack="none"}[1h]))
+                ) > (14.4 * 0.01)
+                and on()
+                (
+                  (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[5m])) or vector(0))
+                  / sum(rate(authscope_signin_attempts_total{attack="none"}[5m]))
+                ) > (14.4 * 0.01)
+                and on()
+                sum(increase(authscope_signin_attempts_total{attack="none"}[1h])) >= 10
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: authscope-signin-success-slow
+        title: Sign-in success SLO burning slowly
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 7
+        labels: { severity: ticket, slo: signin-success }
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of legitimate sign-ins failed over 6 hours (budget: 1%)."
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 21600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (
+                  (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[6h])) or vector(0))
+                  / sum(rate(authscope_signin_attempts_total{attack="none"}[6h]))
+                ) > (6 * 0.01)
+                and on()
+                (
+                  (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[30m])) or vector(0))
+                  / sum(rate(authscope_signin_attempts_total{attack="none"}[30m]))
+                ) > (6 * 0.01)
+                and on()
+                sum(increase(authscope_signin_attempts_total{attack="none"}[6h])) >= 30
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: authscope-signin-latency-fast
+        title: Sign-in time SLO burning fast
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 8
+        labels: { severity: page, slo: signin-latency }
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of passkey sign-ins took over 5s in the last hour (budget: 5%)."
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (
+                  1 - sum(rate(authscope_signin_duration_seconds_bucket{method="passkey",le="5"}[1h]))
+                    / sum(rate(authscope_signin_duration_seconds_count{method="passkey"}[1h]))
+                ) > (14.4 * 0.05)
+                and on()
+                (
+                  1 - sum(rate(authscope_signin_duration_seconds_bucket{method="passkey",le="5"}[5m]))
+                    / sum(rate(authscope_signin_duration_seconds_count{method="passkey"}[5m]))
+                ) > (14.4 * 0.05)
+                and on()
+                sum(increase(authscope_signin_duration_seconds_count{method="passkey"}[1h])) >= 10
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: authscope-signin-latency-slow
+        title: Sign-in time SLO burning slowly
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 8
+        labels: { severity: ticket, slo: signin-latency }
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of passkey sign-ins took over 5s across 6 hours (budget: 5%)."
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 21600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (
+                  1 - sum(rate(authscope_signin_duration_seconds_bucket{method="passkey",le="5"}[6h]))
+                    / sum(rate(authscope_signin_duration_seconds_count{method="passkey"}[6h]))
+                ) > (6 * 0.05)
+                and on()
+                (
+                  1 - sum(rate(authscope_signin_duration_seconds_bucket{method="passkey",le="5"}[30m]))
+                    / sum(rate(authscope_signin_duration_seconds_count{method="passkey"}[30m]))
+                ) > (6 * 0.05)
+                and on()
+                sum(increase(authscope_signin_duration_seconds_count{method="passkey"}[6h])) >= 30
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+  - orgId: 1
+    name: authscope-blackbox
+    folder: AuthScope
+    interval: 30s
+    rules:
+      - uid: authscope-probe-signin-failing
+        title: Synthetic passkey sign-in failing
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 9
+        labels: { severity: page, probe: passkey-signin }
+        annotations:
+          summary: "The prober's returning-user sign-in failed {{ humanizePercentage $values.A.Value }} of the time over 5 minutes."
+          description: The prober signs in from outside the lab (DNS, gateway, TLS, lab). Its failure reason label says where it broke.
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (
+                  (sum(rate(authscope_probe_runs_total{probe="passkey-signin",outcome="failure"}[5m])) or vector(0))
+                  / sum(rate(authscope_probe_runs_total{probe="passkey-signin"}[5m]))
+                ) > 0.5
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: authscope-probe-silent
+        title: Synthetic prober silent
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        dashboardUid: authscope-slo
+        panelId: 9
+        labels: { severity: ticket, probe: all }
+        annotations:
+          summary: No probe runs reported for 5 minutes. Without them the SLOs only see what reaches the lab.
+          runbook_url: https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                (sum(increase(authscope_probe_runs_total[5m])) or vector(0)) < 1
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [-1] }

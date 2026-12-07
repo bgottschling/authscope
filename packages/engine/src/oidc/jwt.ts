@@ -2,7 +2,7 @@
 // https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation
 
 import { compactVerify, createLocalJWKSet, decodeJwt, decodeProtectedHeader, type JSONWebKeySet, type JWTPayload, type ProtectedHeaderParameters } from "jose";
-import type { Check } from "../types";
+import type { Check } from "../types.ts";
 
 export interface DecodedJwt {
   header: ProtectedHeaderParameters;

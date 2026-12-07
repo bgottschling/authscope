@@ -1,8 +1,8 @@
 // Runs each WebAuthn verification step on its own, so the inspector can show
 // every check as pass or fail instead of stopping at the first error.
 
-import type { Check } from "../types";
-import { concat, looseBase64ToBytes, sha256 } from "../util/bytes";
+import type { Check } from "../types.ts";
+import { concat, looseBase64ToBytes, sha256 } from "../util/bytes.ts";
 import {
   type AttestationObject,
   type AuthenticatorData,
@@ -12,8 +12,8 @@ import {
   decodeClientDataJSON,
   parseAuthenticatorData,
   rpIdHashMatches,
-} from "./decode";
-import { ZERO_AAGUID } from "./aaguid";
+} from "./decode.ts";
+import { ZERO_AAGUID } from "./aaguid.ts";
 
 export interface CeremonyExpectations {
   /** The challenge the server issued, base64url. Omit when it isn't known (pasted data). */

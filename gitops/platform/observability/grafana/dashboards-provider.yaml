@@ -1,0 +1,12 @@
+# Mounted at /otel-lgtm/grafana/conf/provisioning/dashboards/authscope.yaml.
+# Grafana reads provider files only from that directory itself, not from
+# folders below it, so the dashboards live in their own mount.
+apiVersion: 1
+providers:
+  - name: AuthScope
+    folder: AuthScope
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/authscope-dashboards

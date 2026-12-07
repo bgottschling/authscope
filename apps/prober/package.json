@@ -1,0 +1,20 @@
+{
+  "name": "@authscope/prober",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Synthetic user: a returning passkey sign-in and an OIDC reachability check, on a loop, with probe metrics.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@authscope/engine": "workspace:*",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-node": "^0.302.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "~5.9.3"
+  }
+}

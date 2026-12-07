@@ -1,2 +1,2 @@
-export * from "./jwt";
-export * from "./authorize";
+export * from "./jwt.ts";
+export * from "./authorize.ts";

@@ -6,3 +6,12 @@ resources:
   - sealed-grafana-admin.yaml
   - lgtm.yaml
   - httproute.yaml
+
+# Dashboards and alert rules for Grafana. The generated name carries a content
+# hash, so editing a file rolls the lgtm pod and Grafana re-reads them.
+configMapGenerator:
+  - name: grafana-authscope
+    files:
+      - grafana/dashboards-provider.yaml
+      - grafana/alert-rules.yaml
+      - grafana/authscope-slo.json

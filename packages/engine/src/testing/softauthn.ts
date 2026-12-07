@@ -2,7 +2,7 @@
 // assertions, byte for byte the way a browser and authenticator would.
 
 import { Encoder } from "cbor-x";
-import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../util/bytes";
+import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../util/bytes.ts";
 
 // tagUint8Array: false — authenticators emit plain CBOR byte strings, never tag 64.
 const cbor = new Encoder({ mapsAsObjects: false, useRecords: false, tagUint8Array: false } as ConstructorParameters<typeof Encoder>[0]);
@@ -22,7 +22,10 @@ export class SoftAuthenticator {
   readonly credentialId = crypto.getRandomValues(new Uint8Array(16));
   counter: number;
 
-  constructor(readonly opts: SoftAuthenticatorOptions) {
+  readonly opts: SoftAuthenticatorOptions;
+
+  constructor(opts: SoftAuthenticatorOptions) {
+    this.opts = opts;
     this.counter = opts.counter ?? 0;
   }
 

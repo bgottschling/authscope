@@ -1,0 +1,286 @@
+{
+  "uid": "authscope-slo",
+  "title": "AuthScope: sign-in SLOs",
+  "description": "Sign-in success and sign-in time SLOs from the lab's own metrics, the synthetic prober's view from outside, attacks blocked, and failed steps in Tempo.",
+  "tags": ["authscope", "slo"],
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "schemaVersion": 41,
+  "time": { "from": "now-3h", "to": "now" },
+  "links": [
+    { "title": "Lab", "type": "link", "url": "https://authscope.localtest.me", "targetBlank": true },
+    { "title": "Runbook", "type": "link", "url": "https://github.com/bgottschling/authscope/blob/main/docs/runbooks/signin-slo.md", "targetBlank": true }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Sign-in success, 1h",
+      "description": "Legitimate sign-ins (no attack toggled) that succeeded. SLO: 99%.",
+      "gridPos": { "x": 0, "y": 0, "w": 5, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"success\"}[1h])) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[1h]))",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "noValue": "no sign-ins",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 0.99 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error budget left, 7d",
+      "description": "Share of the 1% error budget not yet spent over the last 7 days. Below zero: the SLO is broken for the window.",
+      "gridPos": { "x": 5, "y": 0, "w": 5, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - ((sum(increase(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[7d])) or vector(0)) / sum(increase(authscope_signin_attempts_total{attack=\"none\"}[7d]))) / 0.01",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "no sign-ins",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "orange", "value": 0 }, { "color": "green", "value": 0.25 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "p95 passkey sign-in time, 1h",
+      "description": "From the sign-in options to a verified assertion. SLO: 95% within 5s.",
+      "gridPos": { "x": 10, "y": 0, "w": 5, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(authscope_signin_duration_seconds_bucket{method=\"passkey\"}[1h])))",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "noValue": "no sign-ins",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 5 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Synthetic sign-in, 5m",
+      "description": "The prober's returning-user sign-in through DNS, the gateway and TLS. It sees failures the lab's own metrics can't.",
+      "gridPos": { "x": 15, "y": 0, "w": 5, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(authscope_probe_runs_total{probe=\"passkey-signin\",outcome=\"success\"}[5m])) / sum(rate(authscope_probe_runs_total{probe=\"passkey-signin\"}[5m]))",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "prober silent",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "orange", "value": 0.5 }, { "color": "green", "value": 0.99 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Attacks blocked, 24h",
+      "description": "Sign-ins with an attack toggled that the lab refused, as it should.",
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "round(sum(increase(authscope_signin_attempts_total{attack!=\"none\",outcome=\"failure\"}[24h])))",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "noValue": "0", "color": { "mode": "fixed", "fixedColor": "purple" } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Legitimate sign-ins by method and outcome",
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (method, outcome) (rate(authscope_signin_attempts_total{attack=\"none\"}[$__rate_interval]))",
+          "legendFormat": "{{method}} {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": ".*failure" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Success SLO burn rate",
+      "description": "How fast the error budget is spent: 1 means exactly on budget. Fast-burn alert at 14.4x (1h and 5m), slow at 6x (6h and 30m).",
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[5m])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[5m]))) / 0.01",
+          "legendFormat": "5m"
+        },
+        {
+          "refId": "B",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[1h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[1h]))) / 0.01",
+          "legendFormat": "1h"
+        },
+        {
+          "refId": "C",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[6h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[6h]))) / 0.01",
+          "legendFormat": "6h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "x",
+          "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "thresholdsStyle": { "mode": "line+area" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "orange", "value": 6 }, { "color": "red", "value": 14.4 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Sign-in time, p50 and p95",
+      "description": "Passkey: options to verified assertion. OIDC: start to callback, which includes typing at Keycloak, so it isn't under the 5s SLO.",
+      "gridPos": { "x": 0, "y": 13, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, method) (rate(authscope_signin_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{method}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.5, sum by (le, method) (rate(authscope_signin_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50 {{method}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "red", "value": 5 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Synthetic probes by result",
+      "description": "Failure reasons: dns, tls, network, timeout, http-<status>, unknown-credential (the lab forgot the passkey), idp-http-<status>.",
+      "gridPos": { "x": 12, "y": 13, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (probe, outcome, reason) (increase(authscope_probe_runs_total[$__rate_interval]))",
+          "legendFormat": "{{probe}} {{outcome}} {{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "drawStyle": "bars", "stacking": { "mode": "normal" }, "fillOpacity": 70 } },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": ".*failure.*" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Attack attempts by type",
+      "gridPos": { "x": 0, "y": 21, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (attack, outcome) (increase(authscope_signin_attempts_total{attack!=\"none\"}[$__rate_interval]))",
+          "legendFormat": "{{attack}} {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "drawStyle": "bars", "stacking": { "mode": "normal" }, "fillOpacity": 70 } },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": ".*success" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Failed sign-in steps (Tempo)",
+      "description": "Lab spans that ended in an error. Click a trace ID to open the whole request.",
+      "gridPos": { "x": 12, "y": 21, "w": 12, "h": 8 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"authscope-lab\" && name =~ \"passkey.*|oidc.*|verifier.*\" && status = error }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    }
+  ]
+}

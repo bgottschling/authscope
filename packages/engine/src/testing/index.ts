@@ -1,1 +1,1 @@
-export * from "./softauthn";
+export * from "./softauthn.ts";

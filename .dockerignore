@@ -1,4 +1,4 @@
-# Allowlist: the build context holds only what the lab image needs, so keys,
+# Allowlist: the build context holds only what the images need, so keys,
 # Terraform state and the GitOps tree never reach the Docker daemon.
 *
 !package.json
@@ -6,6 +6,7 @@
 !pnpm-workspace.yaml
 !tsconfig.base.json
 !apps/lab
+!apps/prober
 !packages/engine
 
 **/node_modules
@@ -13,4 +14,4 @@
 **/*.tsbuildinfo
 **/test
 apps/lab/AGENTS.md
-apps/lab/Dockerfile
+apps/*/Dockerfile

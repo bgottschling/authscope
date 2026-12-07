@@ -2,8 +2,8 @@
 // objects and COSE public keys. Spec: https://www.w3.org/TR/webauthn-3/
 
 import { Decoder } from "cbor-x";
-import { base64UrlToBytes, bytesToBase64Url, fromUtf8, looseBase64ToBytes, sha256, toHex, equalBytes, utf8 } from "../util/bytes";
-import { describeAaguid } from "./aaguid";
+import { base64UrlToBytes, bytesToBase64Url, fromUtf8, looseBase64ToBytes, sha256, toHex, equalBytes, utf8 } from "../util/bytes.ts";
+import { describeAaguid } from "./aaguid.ts";
 
 const cbor = new Decoder({ mapsAsObjects: false, useRecords: false } as ConstructorParameters<typeof Decoder>[0]);
 

@@ -1,0 +1,59 @@
+{{- if .Values.prober.enabled }}
+# The synthetic prober: a returning passkey user that signs in through the
+# public URL every few seconds, so the SLOs always have traffic and see
+# failures in front of the lab (DNS, gateway, TLS) as well as inside it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authscope-prober
+  labels:
+    {{- include "authscope.proberLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "authscope.proberSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "authscope.proberLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: authscope
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: prober
+          image: "{{ .Values.prober.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: PROBE_TARGET
+              value: {{ .Values.publicUrl | quote }}
+            - name: PROBE_INTERVAL_SECONDS
+              value: {{ .Values.prober.intervalSeconds | quote }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/lab-ca/root-ca.pem
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: authscope-prober
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "15000"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.prober.resources | nindent 12 }}
+          volumeMounts:
+            - name: lab-ca
+              mountPath: /etc/lab-ca
+              readOnly: true
+      volumes:
+        - name: lab-ca
+          configMap:
+            name: {{ .Values.rootCaConfigMap }}
+{{- end }}

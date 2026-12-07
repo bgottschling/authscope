@@ -22,11 +22,11 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const ALG_NAMES: Record<number, string> = { [-7]: "ES256", [-8]: "EdDSA", [-257]: "RS256", [-37]: "PS256", [-35]: "ES384" };
 
 export class FlowError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 

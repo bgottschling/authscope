@@ -56,10 +56,24 @@ spec:
             requests: { cpu: 200m, memory: 768Mi }
             limits: { cpu: "2", memory: 2Gi }
           volumeMounts:
-            - name: dashboards
-              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/authscope
+            # Provider and alert files sit beside the image's own (subPath), and
+            # the dashboards get a directory of their own.
+            - name: grafana-authscope
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/authscope.yaml
+              subPath: dashboards-provider.yaml
+            - name: grafana-authscope
+              mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/authscope.yaml
+              subPath: alert-rules.yaml
+            - name: authscope-dashboards
+              mountPath: /otel-lgtm/authscope-dashboards
+              readOnly: true
       volumes:
-        - name: dashboards
+        - name: grafana-authscope
           configMap:
-            name: authscope-dashboards
-            optional: true
+            name: grafana-authscope
+        - name: authscope-dashboards
+          configMap:
+            name: grafana-authscope
+            items:
+              - key: authscope-slo.json
+                path: authscope-slo.json
