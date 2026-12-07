@@ -49,6 +49,13 @@ spec:
               valueFrom: { secretKeyRef: { name: grafana-admin, key: admin-password } }
             - name: GF_SERVER_ROOT_URL
               value: https://grafana.authscope.localtest.me
+            # The image lets anonymous visitors in as Admin by default, which
+            # would make the sealed admin password pointless. Anonymous
+            # visitors may look; changing anything needs the admin sign-in.
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
           readinessProbe:
             httpGet: { path: /api/health, port: 3000 }
             periodSeconds: 10
