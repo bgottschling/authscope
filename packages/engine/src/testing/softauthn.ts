@@ -2,9 +2,10 @@
 // assertions, byte for byte the way a browser and authenticator would.
 
 import { Encoder } from "cbor-x";
-import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../src/util/bytes";
+import { base64UrlToBytes, bytesToBase64Url, concat, sha256, utf8 } from "../util/bytes";
 
-const cbor = new Encoder({ mapsAsObjects: false, useRecords: false } as ConstructorParameters<typeof Encoder>[0]);
+// tagUint8Array: false — authenticators emit plain CBOR byte strings, never tag 64.
+const cbor = new Encoder({ mapsAsObjects: false, useRecords: false, tagUint8Array: false } as ConstructorParameters<typeof Encoder>[0]);
 
 export interface SoftAuthenticatorOptions {
   rpId: string;
@@ -57,13 +58,42 @@ export class SoftAuthenticator {
     return JSON.stringify({ type, challenge, origin, crossOrigin: false });
   }
 
-  async register(challenge: string) {
+  /** The user handle from the registration options, returned on discoverable sign-ins. */
+  userHandle?: string;
+
+  async register(challenge: string, userHandle?: string) {
+    this.userHandle = userHandle;
     const clientDataJSON = utf8(this.clientData("webauthn.create", challenge));
     const attObj = cbor.encode(new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", await this.authData(true)]]));
     return {
       id: bytesToBase64Url(this.credentialId),
       clientDataJSON: bytesToBase64Url(clientDataJSON),
       attestationObject: bytesToBase64Url(attObj),
+    };
+  }
+
+  /** The same registration, shaped as the browser's PublicKeyCredential JSON (what SimpleWebAuthn expects). */
+  async registrationJSON(challenge: string, userHandle?: string) {
+    const r = await this.register(challenge, userHandle);
+    return {
+      id: r.id,
+      rawId: r.id,
+      type: "public-key" as const,
+      response: { clientDataJSON: r.clientDataJSON, attestationObject: r.attestationObject, transports: ["internal" as const] },
+      clientExtensionResults: {},
+      authenticatorAttachment: "platform" as const,
+    };
+  }
+
+  async authenticationJSON(challenge: string, opts: { origin?: string; rpId?: string } = {}) {
+    const a = await this.assert(challenge, opts);
+    return {
+      id: a.id,
+      rawId: a.id,
+      type: "public-key" as const,
+      response: { clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature, userHandle: this.userHandle },
+      clientExtensionResults: {},
+      authenticatorAttachment: "platform" as const,
     };
   }
 

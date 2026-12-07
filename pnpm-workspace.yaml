@@ -1,3 +1,9 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# Packages whose install scripts may run. Both of these are optional native
+# speedups with pure-JS fallbacks, so their scripts stay off.
+allowBuilds:
+  cbor-extract: false
+  protobufjs: false

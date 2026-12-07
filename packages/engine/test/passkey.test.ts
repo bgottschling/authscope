@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkAssertion, checkRegistration, decodeAttestationObject, derToRaw, parseAuthenticatorData } from "../src/passkey/index";
 import { base64UrlToBytes, bytesToBase64Url, fromUtf8, utf8 } from "../src/util/bytes";
-import { SoftAuthenticator, randomChallenge, rawToDer } from "./softauthn";
+import { SoftAuthenticator, randomChallenge, rawToDer } from "../src/testing/softauthn";
 
 const RP = { rpId: "authscope.localtest.me", origin: "https://authscope.localtest.me" };
 const ICLOUD = new Uint8Array([0xfb, 0xfc, 0x30, 0x07, 0x15, 0x4e, 0x4e, 0xcc, 0x8c, 0x0b, 0x6e, 0x02, 0x05, 0x57, 0xd7, 0xbd]);
@@ -111,5 +111,15 @@ describe("decoders", () => {
     const { reg } = await registered();
     const std = btoa(String.fromCharCode(...base64UrlToBytes(reg.attestationObject)));
     expect(decodeAttestationObject(std).fmt).toBe("none");
+  });
+});
+
+describe("software authenticator output", () => {
+  it("uses plain CBOR byte strings, as real authenticators do (no tag 64)", async () => {
+    const { reg } = await registered();
+    const bytes = base64UrlToBytes(reg.attestationObject);
+    // 0xd8 0x40 would start a tag-64 typed array.
+    const hasTag64 = bytes.some((b, i) => b === 0xd8 && bytes[i + 1] === 0x40);
+    expect(hasTag64).toBe(false);
   });
 });

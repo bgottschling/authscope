@@ -1,0 +1,25 @@
+// Settings from the environment. Defaults run the passkey flows on
+// http://localhost:3000 with no cluster (localhost counts as a secure context).
+
+const publicUrl = new URL(process.env.PUBLIC_URL ?? "http://localhost:3000");
+
+export const config = {
+  publicUrl: publicUrl.origin,
+  secure: publicUrl.protocol === "https:",
+  rpId: process.env.RP_ID ?? publicUrl.hostname,
+  rpName: "AuthScope lab",
+  oidc: {
+    issuer: process.env.OIDC_ISSUER ?? "https://idp.authscope.localtest.me/realms/authscope",
+    clientId: process.env.OIDC_CLIENT_ID ?? "authscope-lab",
+    clientSecret: process.env.OIDC_CLIENT_SECRET ?? "",
+    redirectUri: `${publicUrl.origin}/api/oidc/callback`,
+  },
+  session: {
+    cookie: process.env.NODE_ENV === "production" && publicUrl.protocol === "https:" ? "__Host-authscope" : "authscope",
+    lifetimeSeconds: 15 * 60,
+    /** A sensitive action needs a passkey check this recent. */
+    stepUpSeconds: 2 * 60,
+  },
+  /** Look-alike origin the phishing toggle pretends the browser recorded. */
+  phishingOrigin: `${publicUrl.protocol}//${publicUrl.hostname.replace(/^([^.]+)/, "$1-login")}${publicUrl.port ? `:${publicUrl.port}` : ""}`,
+};
