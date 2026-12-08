@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { emit } from "@/lib/events";
 import { validRunId } from "@/lib/http";
 import { client, oidcConfig } from "@/lib/oidc";
-import { store, sweep } from "@/lib/store";
+import { saveOidcRequest, sweep } from "@/lib/store";
 import { step } from "@/lib/telemetry";
 import { popupPage } from "../popup";
 
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const attackParam = req.nextUrl.searchParams.get("attack") ?? "";
   const attack = ATTACKS.has(attackParam) ? attackParam : undefined;
   if (!validRunId(runId)) return popupPage("Missing run", "Start the OIDC flow from the lab page.", false);
-  sweep();
+  await sweep();
 
   return step("oidc.authorize", { "authscope.run": runId, "authscope.attack": attack ?? "none" }, async () => {
     emit({ runId, from: "browser", to: "app", kind: "request", label: "GET /api/oidc/start" });
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
     const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
     const state = client.randomState();
     const nonce = client.randomNonce();
-    store.oidc.set(state, { runId, state, nonce, codeVerifier, codeChallenge, attack, expiresAt: Date.now() + 10 * 60 * 1000 });
+    await saveOidcRequest({ runId, state, nonce, codeVerifier, codeChallenge, attack, expiresAt: Date.now() + 10 * 60 * 1000 });
 
     const url = client.buildAuthorizationUrl(cfg, {
       redirect_uri: config.oidc.redirectUri,

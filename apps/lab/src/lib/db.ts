@@ -1,0 +1,158 @@
+// The lab's Postgres connection, schema migrations and cleanup.
+//
+// Connection settings come from the standard libpq variables (PGHOST, PGPORT,
+// PGDATABASE, PGUSER, PGPASSWORD), so no URL with a password in it is ever
+// assembled. The app's role owns only its own database, and is no superuser.
+
+import postgres from "postgres";
+
+type Sql = postgres.Sql;
+
+const g = globalThis as unknown as { __authscopeSql?: Sql; __authscopeReady?: Promise<void> };
+
+/** One pool per process, kept across dev-mode hot reloads. */
+export const sql: Sql = (g.__authscopeSql ??= postgres({
+  max: Number(process.env.PGPOOL_MAX ?? 10),
+  idle_timeout: 30,
+  connect_timeout: 5,
+  // Migrations print notices like "relation already exists, skipping".
+  onnotice: () => {},
+  connection: { application_name: "authscope-lab" },
+}));
+
+/**
+ * Migrations run in order, once each, in one transaction under an advisory
+ * lock: two replicas starting together can't both apply them. They are kept in
+ * code rather than .sql files so Next's standalone build always ships them.
+ * Never edit an applied migration; add a new one.
+ */
+const MIGRATIONS: { id: string; sql: string }[] = [
+  {
+    id: "0001_initial",
+    sql: /* sql */ `
+      create table users (
+        id             text primary key,          -- WebAuthn user handle, base64url
+        name           text not null,
+        name_key       text not null unique,      -- lower(name): usernames are case-insensitive
+        verified_claim text,                       -- the mock verifier's signed IAL2 claim (a JWT)
+        created_at     timestamptz not null default now()
+      );
+
+      create table credentials (
+        id                 text primary key,      -- credential ID, base64url
+        user_id            text not null references users (id) on delete cascade,
+        public_key         bytea not null,        -- COSE key, exactly as registered
+        public_key_jwk     jsonb not null,        -- the same key as a JWK, for the inspector and cnf.jkt
+        counter            bigint not null default 0,
+        transports         text[] not null default '{}',
+        aaguid             text not null,
+        authenticator_name text,
+        backed_up          boolean not null,
+        created_at         timestamptz not null default now(),
+        last_used_at       timestamptz
+      );
+      create index credentials_user_id on credentials (user_id);
+
+      -- Sessions are found by a SHA-256 of the cookie value, so a copy of this
+      -- table doesn't hand anyone a working session cookie.
+      create table sessions (
+        id_hash               text primary key,
+        user_id               text references users (id) on delete cascade,
+        method                text not null check (method in ('passkey', 'oidc')),
+        subject               text not null,
+        credential_id         text,
+        verified_person       boolean not null default false,
+        last_user_verified_at timestamptz,
+        id_token_claims       jsonb,
+        created_at            timestamptz not null default now(),
+        expires_at            timestamptz not null
+      );
+      create index sessions_expires_at on sessions (expires_at);
+
+      create table challenges (
+        challenge       text primary key,
+        kind            text not null check (kind in ('register', 'login', 'stepup')),
+        run_id          text not null,
+        user_id         text references users (id) on delete cascade,
+        session_id_hash text,
+        created_at      timestamptz not null default now(),
+        expires_at      timestamptz not null
+      );
+      create index challenges_run on challenges (run_id, kind, expires_at desc);
+
+      -- Spent challenges, so a replay is reported as a replay, not as "unknown".
+      create table used_challenges (
+        challenge text primary key,
+        used_at   timestamptz not null default now()
+      );
+
+      create table oidc_requests (
+        state          text primary key,
+        run_id         text not null,
+        nonce          text not null,
+        code_verifier  text not null,
+        code_challenge text not null,
+        attack         text,
+        created_at     timestamptz not null default now(),
+        expires_at     timestamptz not null
+      );
+
+      -- The last registration response per run, which the replay toggle resends.
+      create table last_registrations (
+        run_id     text primary key,
+        response   jsonb not null,
+        created_at timestamptz not null default now()
+      );
+    `,
+  },
+];
+
+/** An arbitrary constant: the key of the advisory lock that serializes migrations. */
+const MIGRATION_LOCK = 4_172_640_001;
+
+async function migrate() {
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(${MIGRATION_LOCK}::int8)`;
+    await tx`create table if not exists schema_migrations (id text primary key, applied_at timestamptz not null default now())`;
+    const applied = new Set((await tx<{ id: string }[]>`select id from schema_migrations`).map((r) => r.id));
+    for (const m of MIGRATIONS) {
+      if (applied.has(m.id)) continue;
+      await tx.unsafe(m.sql);
+      await tx`insert into schema_migrations (id) values (${m.id})`;
+      console.log(JSON.stringify({ level: "info", msg: "applied migration", id: m.id }));
+    }
+  });
+}
+
+/**
+ * Resolves once the schema is current. Every data access awaits it, so the
+ * first request after a start waits for migrations instead of failing. A
+ * failure is retried on the next call rather than cached.
+ */
+export function ready(): Promise<void> {
+  g.__authscopeReady ??= migrate().catch((e) => {
+    g.__authscopeReady = undefined;
+    throw e;
+  });
+  return g.__authscopeReady;
+}
+
+let lastSweep = 0;
+
+/** Deletes expired challenges, OIDC requests and sessions, at most once a minute. */
+export async function sweep(now = Date.now()) {
+  if (now - lastSweep < 60_000) return;
+  lastSweep = now;
+  await ready();
+  await sql`delete from challenges where expires_at < now()`;
+  await sql`delete from oidc_requests where expires_at < now()`;
+  await sql`delete from sessions where expires_at < now()`;
+  await sql`delete from used_challenges where used_at < now() - interval '1 day'`;
+  await sql`delete from last_registrations where created_at < now() - interval '1 day'`;
+}
+
+/** For the readiness probe: the database answers and the schema is current. */
+export async function checkDatabase(): Promise<void> {
+  await ready();
+  await sql`select 1`;
+}

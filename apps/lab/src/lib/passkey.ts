@@ -13,7 +13,24 @@ import { checkAssertion, checkRegistration, decodeClientDataJSON } from "@authsc
 import { util, type Check } from "@authscope/engine";
 import { config } from "./config";
 import { emit } from "./events";
-import { randomId, store, sweep, type PendingChallenge, type Session, type StoredCredential, type User } from "./store";
+import {
+  addCredential,
+  consumeChallenge,
+  findCredential,
+  lastRegistration,
+  latestPending,
+  markUserVerified,
+  recordCredentialUse,
+  saveChallenge,
+  saveLastRegistration,
+  sweep,
+  userById,
+  userByNameOrCreate,
+  wasUsed,
+  type PendingChallenge,
+  type Session,
+  type StoredCredential,
+} from "./store";
 import { markFailed, recordSignIn, step } from "./telemetry";
 import { checkVerifiedClaim } from "./verifier";
 import { describeSession } from "./session";
@@ -30,24 +47,6 @@ export class FlowError extends Error {
   }
 }
 
-function latestPending(runId: string, kind: PendingChallenge["kind"]): PendingChallenge | undefined {
-  let found: PendingChallenge | undefined;
-  for (const p of store.challenges.values()) if (p.runId === runId && p.kind === kind && (!found || p.expiresAt > found.expiresAt)) found = p;
-  return found;
-}
-
-function consume(challenge: string) {
-  store.challenges.delete(challenge);
-  store.usedChallenges.add(challenge);
-}
-
-function findCredential(id: string): { user: User; cred: StoredCredential } | undefined {
-  for (const user of store.users.values()) {
-    const cred = user.credentials.find((c) => c.id === id);
-    if (cred) return { user, cred };
-  }
-}
-
 function statusOf(checks: Check[]): "pass" | "fail" | "warn" {
   if (checks.some((c) => c.status === "fail")) return "fail";
   if (checks.some((c) => c.status === "warn")) return "warn";
@@ -55,8 +54,8 @@ function statusOf(checks: Check[]): "pass" | "fail" | "warn" {
 }
 
 /** A replayed challenge gets its own check, so the reason is plain. */
-function challengeFreshness(clientChallenge: string, pending?: PendingChallenge): Check {
-  if (store.usedChallenges.has(clientChallenge)) {
+function challengeFreshness(clientChallenge: string, pending: PendingChallenge | undefined, used: boolean): Check {
+  if (used) {
     return { id: "challenge-fresh", label: "Challenge not used before", status: "fail", detail: "this challenge was already spent on an earlier ceremony: a replay", ruleId: "PK-04" };
   }
   if (!pending) return { id: "challenge-fresh", label: "Challenge still pending", status: "fail", detail: "no open challenge for this run: it expired or was never issued", ruleId: "PK-04" };
@@ -67,18 +66,11 @@ function challengeFreshness(clientChallenge: string, pending?: PendingChallenge)
 
 export async function registrationOptions(runId: string, username: string) {
   return step("passkey.register.options", { "authscope.run": runId }, async () => {
-    sweep();
+    await sweep();
     if (!/^[a-z0-9._-]{3,32}$/i.test(username)) throw new FlowError(400, "username: 3-32 letters, digits, dots, dashes or underscores");
     emit({ runId, from: "browser", to: "app", kind: "request", label: "POST /api/passkey/register/options", payload: { username } });
 
-    let userId = store.usersByName.get(username.toLowerCase());
-    let user = userId ? store.users.get(userId) : undefined;
-    if (!user) {
-      userId = randomId(16);
-      user = { id: userId, name: username, credentials: [] };
-      store.users.set(userId, user);
-      store.usersByName.set(username.toLowerCase(), userId);
-    }
+    const user = await userByNameOrCreate(username);
 
     const options = await generateRegistrationOptions({
       rpName: config.rpName,
@@ -90,7 +82,7 @@ export async function registrationOptions(runId: string, username: string) {
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 120_000,
     });
-    store.challenges.set(options.challenge, { challenge: options.challenge, kind: "register", runId, userId: user.id, expiresAt: Date.now() + CHALLENGE_TTL_MS });
+    await saveChallenge({ challenge: options.challenge, kind: "register", runId, userId: user.id, expiresAt: Date.now() + CHALLENGE_TTL_MS });
 
     emit({
       runId,
@@ -118,7 +110,7 @@ export async function registrationVerify(runId: string, submitted: RegistrationR
   return step("passkey.register.verify", { "authscope.run": runId, "authscope.attack": attack ?? "none" }, async () => {
     let response = submitted;
     if (attack === "replay") {
-      const old = store.lastRegistration.get(runId) as RegistrationResponseJSON | undefined;
+      const old = await lastRegistration<RegistrationResponseJSON>(runId);
       if (!old) throw new FlowError(409, "register a passkey once first, so there's an old response to replay");
       response = old;
       emit({ runId, from: "attacker", to: "app", kind: "attack", label: "Replays an old registration response", status: "warn", payload: { note: "The attacker captured an earlier, valid registration response and sends it again." } });
@@ -128,19 +120,20 @@ export async function registrationVerify(runId: string, submitted: RegistrationR
     if (!response?.response?.clientDataJSON || !response.response.attestationObject) throw new FlowError(400, "registration response is incomplete");
 
     const clientChallenge = decodeClientDataJSON(response.response.clientDataJSON).challenge;
-    const pending = latestPending(runId, "register");
+    const pending = await latestPending(runId, "register");
+    const used = await wasUsed(clientChallenge);
     const engine = await checkRegistration(
       { clientDataJSON: response.response.clientDataJSON, attestationObject: response.response.attestationObject },
       { challenge: pending?.challenge, origins: [config.publicUrl], rpId: config.rpId, userVerification: "required" },
     );
-    const checks = [challengeFreshness(clientChallenge, pending), ...engine.checks];
+    const checks = [challengeFreshness(clientChallenge, pending, used), ...engine.checks];
 
     const fail = (reason: string) => {
       markFailed(reason);
       emit({ runId, from: "app", to: attack ? "attacker" : "browser", kind: "response", label: `Rejected: ${reason}`, status: "fail", checks, payload: decodedRegistration(engine) });
       throw new FlowError(400, reason);
     };
-    if (!pending || pending.challenge !== clientChallenge) return fail(store.usedChallenges.has(clientChallenge) ? "the challenge was already used" : "challenge mismatch");
+    if (!pending || pending.challenge !== clientChallenge) return fail(used ? "the challenge was already used" : "challenge mismatch");
 
     let verification;
     try {
@@ -156,9 +149,9 @@ export async function registrationVerify(runId: string, submitted: RegistrationR
     }
     if (!verification.verified) return fail("verification failed");
 
-    consume(pending.challenge);
+    if (!(await consumeChallenge(pending.challenge))) return fail("the challenge was already used");
     const info = verification.registrationInfo;
-    const user = store.users.get(pending.userId!)!;
+    const user = (await userById(pending.userId!))!;
     const attested = engine.attestation.authData.attestedCredential!;
     const cred: StoredCredential = {
       id: info.credential.id,
@@ -171,8 +164,8 @@ export async function registrationVerify(runId: string, submitted: RegistrationR
       backedUp: info.credentialBackedUp,
       createdAt: Date.now(),
     };
-    user.credentials.push(cred);
-    store.lastRegistration.set(runId, response);
+    await addCredential(user.id, cred);
+    await saveLastRegistration(runId, response);
 
     emit({
       runId,
@@ -212,9 +205,9 @@ function decodedRegistration(r: Awaited<ReturnType<typeof checkRegistration>>) {
 
 export async function authenticationOptions(runId: string, stepUp?: Session) {
   return step(stepUp ? "passkey.stepup.options" : "passkey.login.options", { "authscope.run": runId }, async () => {
-    sweep();
+    await sweep();
     emit({ runId, from: "browser", to: "app", kind: "request", label: stepUp ? "POST /api/passkey/login/options (step-up)" : "POST /api/passkey/login/options" });
-    const user = stepUp?.userId ? store.users.get(stepUp.userId) : undefined;
+    const user = stepUp?.userId ? await userById(stepUp.userId) : undefined;
     const options = await generateAuthenticationOptions({
       rpID: config.rpId,
       userVerification: "required",
@@ -222,11 +215,11 @@ export async function authenticationOptions(runId: string, stepUp?: Session) {
       // Empty for sign-in: discoverable passkeys let the user pick an account.
       allowCredentials: user?.credentials.map((c) => ({ id: c.id, transports: c.transports })) ?? [],
     });
-    store.challenges.set(options.challenge, {
+    await saveChallenge({
       challenge: options.challenge,
       kind: stepUp ? "stepup" : "login",
       runId,
-      sessionId: stepUp?.id,
+      sessionIdHash: stepUp?.idHash,
       userId: user?.id,
       expiresAt: Date.now() + CHALLENGE_TTL_MS,
     });
@@ -246,7 +239,7 @@ export async function authenticationOptions(runId: string, stepUp?: Session) {
 export async function authenticationVerify(
   runId: string,
   submitted: AuthenticationResponseJSON | undefined,
-  opts: { attack?: string; stepUp?: Session; startSession?: (s: Omit<Session, "id" | "createdAt" | "expiresAt">) => Session } = {},
+  opts: { attack?: string; stepUp?: Session; startSession?: (s: Omit<Session, "idHash" | "createdAt" | "expiresAt">) => Promise<Session> } = {},
 ): Promise<{ verified: true; stepUp?: true; user?: string; verifiedPerson?: boolean }> {
   const { attack, stepUp } = opts;
   return step(stepUp ? "passkey.stepup.verify" : "passkey.login.verify", { "authscope.run": runId, "authscope.attack": attack ?? "none" }, async () => {
@@ -270,9 +263,10 @@ export async function authenticationVerify(
       emit({ runId, from: "browser", to: "app", kind: "request", label: "POST /api/passkey/login/verify", payload: { credentialId: response.id, userHandle: response.response.userHandle } });
     }
 
-    const found = findCredential(response.id);
+    const found = await findCredential(response.id);
     const clientChallenge = decodeClientDataJSON(response.response.clientDataJSON).challenge;
-    const pending = latestPending(runId, stepUp ? "stepup" : "login");
+    const pending = await latestPending(runId, stepUp ? "stepup" : "login");
+    const used = await wasUsed(clientChallenge);
     const engine = await checkAssertion(
       { clientDataJSON: response.response.clientDataJSON, authenticatorData: response.response.authenticatorData, signature: response.response.signature, userHandle: response.response.userHandle },
       { challenge: pending?.challenge, origins: [config.publicUrl], rpId: config.rpId, userVerification: "required", publicKey: found?.cred.publicKeyJwk, storedSignCount: found?.cred.counter },
@@ -281,7 +275,7 @@ export async function authenticationVerify(
       found
         ? { id: "known-credential", label: "Credential is registered here", status: "pass", detail: `${found.user.name} · ${found.cred.authenticatorName ?? "unknown authenticator"}` }
         : { id: "known-credential", label: "Credential is registered here", status: "fail", detail: "no user has this credential ID; it was made for another site or deleted" },
-      challengeFreshness(clientChallenge, pending),
+      challengeFreshness(clientChallenge, pending, used),
       ...engine.checks,
     ];
     if (stepUp && found && found.user.id !== stepUp.userId) checks.push({ id: "same-user", label: "Same user as the session", status: "fail", detail: "a different user's passkey" });
@@ -295,7 +289,7 @@ export async function authenticationVerify(
       },
       signature: util.mask(response.response.signature, 6),
     };
-    const startedAt = pending ? pending.expiresAt - CHALLENGE_TTL_MS : undefined;
+    const startedAt = pending?.createdAt;
     const fail = (reason: string) => {
       markFailed(reason);
       if (!stepUp) recordSignIn("passkey", "failure", undefined, attack);
@@ -303,7 +297,7 @@ export async function authenticationVerify(
       throw new FlowError(401, reason);
     };
     if (!found) return fail("unknown credential");
-    if (!pending || pending.challenge !== clientChallenge) return fail(store.usedChallenges.has(clientChallenge) ? "the challenge was already used" : "challenge mismatch");
+    if (!pending || pending.challenge !== clientChallenge) return fail(used ? "the challenge was already used" : "challenge mismatch");
     if (stepUp && found.user.id !== stepUp.userId) return fail("a different user's passkey");
 
     let verification;
@@ -321,11 +315,11 @@ export async function authenticationVerify(
     }
     if (!verification.verified) return fail("signature check failed");
 
-    consume(pending.challenge);
-    found.cred.counter = verification.authenticationInfo.newCounter;
+    if (!(await consumeChallenge(pending.challenge))) return fail("the challenge was already used");
+    await recordCredentialUse(found.cred.id, verification.authenticationInfo.newCounter);
 
     if (stepUp) {
-      stepUp.lastUserVerifiedAt = Date.now();
+      await markUserVerified(stepUp.idHash);
       emit({ runId, from: "app", to: "browser", kind: "response", label: "Step-up passed: sensitive actions open for 2 min", status: statusOf(checks), checks, payload: decoded });
       return { verified: true, stepUp: true };
     }
@@ -347,7 +341,7 @@ export async function authenticationVerify(
       );
     }
 
-    const session = opts.startSession!({
+    const session = await opts.startSession!({
       userId: user.id,
       method: "passkey",
       subject: user.name,

@@ -1,23 +1,23 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { config } from "./config";
-import { randomId, store, sweep, type Session } from "./store";
+import { deleteSessionByToken, hashToken, insertSession, randomId, sessionByToken, sweep, type Session } from "./store";
 
-export function getSession(req: NextRequest): Session | undefined {
-  sweep();
-  const id = req.cookies.get(config.session.cookie)?.value;
-  return id ? store.sessions.get(id) : undefined;
+export async function getSession(req: NextRequest): Promise<Session | undefined> {
+  return sessionFromCookieValue(req.cookies.get(config.session.cookie)?.value);
 }
 
-export function sessionFromCookieValue(value: string | undefined): Session | undefined {
-  sweep();
-  return value ? store.sessions.get(value) : undefined;
+export async function sessionFromCookieValue(value: string | undefined): Promise<Session | undefined> {
+  await sweep();
+  return value ? sessionByToken(value) : undefined;
 }
 
-export function createSession(res: NextResponse, s: Omit<Session, "id" | "createdAt" | "expiresAt">): Session {
+/** Stores the session (by the hash of its token) and sets the cookie on the response. */
+export async function createSession(res: NextResponse, s: Omit<Session, "idHash" | "createdAt" | "expiresAt">): Promise<Session> {
+  const token = randomId(32);
   const now = Date.now();
-  const session: Session = { ...s, id: randomId(24), createdAt: now, expiresAt: now + config.session.lifetimeSeconds * 1000 };
-  store.sessions.set(session.id, session);
-  res.cookies.set(config.session.cookie, session.id, {
+  const session: Session = { ...s, idHash: hashToken(token), createdAt: now, expiresAt: now + config.session.lifetimeSeconds * 1000 };
+  await insertSession(session);
+  res.cookies.set(config.session.cookie, token, {
     httpOnly: true,
     secure: config.secure,
     sameSite: "lax",
@@ -27,9 +27,9 @@ export function createSession(res: NextResponse, s: Omit<Session, "id" | "create
   return session;
 }
 
-export function clearSession(req: NextRequest, res: NextResponse) {
-  const id = req.cookies.get(config.session.cookie)?.value;
-  if (id) store.sessions.delete(id);
+export async function clearSession(req: NextRequest, res: NextResponse) {
+  const token = req.cookies.get(config.session.cookie)?.value;
+  if (token) await deleteSessionByToken(token);
   res.cookies.set(config.session.cookie, "", { httpOnly: true, secure: config.secure, sameSite: "lax", path: "/", maxAge: 0 });
 }
 
@@ -38,6 +38,7 @@ export function describeSession(s: Session) {
   const now = Date.now();
   return {
     cookie: `${config.session.cookie} (HttpOnly; ${config.secure ? "Secure; " : ""}SameSite=Lax; Path=/)`,
+    storedAs: `SHA-256 of the cookie value (${s.idHash.slice(0, 8)}…), never the value itself`,
     method: s.method,
     subject: s.subject,
     created: new Date(s.createdAt).toISOString(),

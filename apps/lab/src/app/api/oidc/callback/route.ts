@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { emit } from "@/lib/events";
 import { client, oidcConfig } from "@/lib/oidc";
 import { createSession, describeSession } from "@/lib/session";
-import { store } from "@/lib/store";
+import { takeOidcRequest } from "@/lib/store";
 import { markFailed, recordSignIn, step } from "@/lib/telemetry";
 import { popupPage } from "../popup";
 
@@ -15,13 +15,13 @@ const status = (checks: Check[]) => (checks.some((c) => c.status === "fail") ? "
 export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const state = params.get("state") ?? "";
-  const pending = store.oidc.get(state);
+  // Read and deleted in one step: each state works for exactly one callback.
+  const pending = state ? await takeOidcRequest(state) : undefined;
   if (!pending) {
     return popupPage("Unknown or expired state", "This callback doesn't match a sign-in this app started (OIDC-02). Start again from the lab.", false);
   }
-  store.oidc.delete(state);
   const { runId, attack } = pending;
-  const startedAt = pending.expiresAt - 10 * 60 * 1000;
+  const startedAt = pending.createdAt;
 
   return step("oidc.callback", { "authscope.run": runId, "authscope.attack": attack ?? "none" }, async () => {
     const error = params.get("error");
@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
 
     const res = NextResponse.json({});
     const claims = decoded.payload;
-    const session = createSession(res, { method: "oidc", subject: String(claims.preferred_username ?? claims.sub), verifiedPerson: false, idTokenClaims: claims });
+    const session = await createSession(res, { method: "oidc", subject: String(claims.preferred_username ?? claims.sub), verifiedPerson: false, idTokenClaims: claims });
     recordSignIn("oidc", "success", (Date.now() - startedAt) / 1000, attack);
     emit({ runId, from: "app", to: "browser", kind: "response", label: `Signed in as ${session.subject} (Set-Cookie: session)`, status: "pass", payload: describeSession(session) });
     return popupPage("Signed in", `Signed in as ${session.subject}. Back to the lab.`, true, runId, res.headers);

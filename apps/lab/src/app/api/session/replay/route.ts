@@ -27,7 +27,7 @@ export const POST = post(async (req) => {
       status: "warn",
       payload: { userAgent: "a different browser profile", cookie: stolen ? `${config.session.cookie}=${stolen.slice(0, 6)}… (copied)` : "(none to copy)" },
     });
-    const session = sessionFromCookieValue(stolen);
+    const session = await sessionFromCookieValue(stolen);
     if (!session) {
       emit({ runId, from: "app", to: "attacker", kind: "response", label: "401: nothing to replay (sign in first)", status: "info" });
       return json({ replayed: false });

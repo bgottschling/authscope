@@ -27,5 +27,38 @@ if [[ -z "${OIDC_CLIENT_SECRET:-}" ]] && command -v kubectl >/dev/null 2>&1; the
   fi
 fi
 
+# Postgres for dev: a container on 127.0.0.1:5433, set up by the same init
+# script as the cluster's, so the app runs as the same non-superuser role.
+# Its data lives in the Docker volume authscope-dev-pgdata.
+if [[ -z "${PGHOST:-}" ]]; then
+  command -v docker >/dev/null 2>&1 || { echo "Docker is needed for the dev database (or set PGHOST and friends)" >&2; exit 1; }
+  env_file="$ROOT/.secrets/dev-postgres.env"
+  if [[ ! -f "$env_file" ]]; then
+    mkdir -p "$ROOT/.secrets"
+    (umask 077; printf 'POSTGRES_PASSWORD=%s
+APP_DB_PASSWORD=%s
+' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" >"$env_file")
+  fi
+  # shellcheck disable=SC1090
+  . "$env_file"
+  name=authscope-dev-postgres
+  if [[ -z "$(docker ps -q --filter "name=^${name}$")" ]]; then
+    if [[ -n "$(docker ps -aq --filter "name=^${name}$")" ]]; then
+      docker start "$name" >/dev/null
+    else
+      init="$ROOT/gitops/platform/authscope/postgres/init-app-role.sh"
+      envf="$env_file"
+      if command -v cygpath >/dev/null 2>&1; then init="$(cygpath -w "$init")"; envf="$(cygpath -w "$env_file")"; fi
+      MSYS_NO_PATHCONV=1 docker run -d --name "$name" -p 127.0.0.1:5433:5432 --env-file "$envf"         -v authscope-dev-pgdata:/var/lib/postgresql         -v "$init:/docker-entrypoint-initdb.d/10-app-role.sh:ro"         postgres:18.7-alpine >/dev/null
+    fi
+    # Over TCP: during first-start init, Postgres listens on its socket only.
+    for _ in $(seq 1 60); do
+      MSYS_NO_PATHCONV=1 docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d authscope >/dev/null 2>&1 && break
+      sleep 1
+    done
+  fi
+  export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=authscope PGUSER=authscope PGPASSWORD="$APP_DB_PASSWORD"
+fi
+
 cd "$ROOT/apps/lab"
 exec node node_modules/next/dist/bin/next dev -p "${PORT:-3000}"

@@ -43,12 +43,27 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: SESSION_SECRET } }
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/lab-ca/root-ca.pem
+            # libpq-style settings: the driver reads these, so no connection
+            # URL with the password in it is ever built.
+            - name: PGHOST
+              value: {{ .Values.database.host | quote }}
+            - name: PGPORT
+              value: {{ .Values.database.port | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: PGUSER
+              value: {{ .Values.database.user | quote }}
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.secretName }}, key: {{ .Values.database.passwordKey }} } }
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otel.endpoint | quote }}
             - name: OTEL_SERVICE_NAME
               value: {{ .Values.otel.serviceName | quote }}
+          # Ready once the database answers and the schema is current; alive
+          # as long as the server responds, so a database outage doesn't
+          # restart the lab.
           readinessProbe:
-            httpGet: { path: /api/health, port: http }
+            httpGet: { path: /api/ready, port: http }
             periodSeconds: 5
           livenessProbe:
             httpGet: { path: /api/health, port: http }

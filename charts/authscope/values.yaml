@@ -18,6 +18,16 @@ oidc:
 # Secret with OIDC_CLIENT_SECRET and SESSION_SECRET (sealed in gitops/platform/authscope).
 secretName: authscope
 
+# The lab's Postgres (gitops/platform/authscope/postgres.yaml). The app connects
+# as its own role, which owns this database and nothing else.
+database:
+  host: postgres
+  port: 5432
+  name: authscope
+  user: authscope
+  secretName: authscope-db
+  passwordKey: app-password
+
 # ConfigMap with the lab's root CA (made by Terraform), so Node trusts the
 # gateway's certificate when it calls Keycloak by its public name.
 rootCaConfigMap: lab-root-ca

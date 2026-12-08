@@ -4,3 +4,9 @@ namespace: authscope
 # Environment-specific pieces for the app; the chart itself is in charts/authscope.
 resources:
   - sealed-authscope.yaml
+  - sealed-authscope-db.yaml
+  - postgres.yaml
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - 10-app-role.sh=postgres/init-app-role.sh

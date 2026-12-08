@@ -6,9 +6,9 @@ import { clearSession, describeSession, getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export function GET(req: NextRequest) {
+export async function GET(req: NextRequest) {
   const runId = req.nextUrl.searchParams.get("run");
-  const session = getSession(req);
+  const session = await getSession(req);
   if (validRunId(runId)) {
     emit({ runId, from: "browser", to: "app", kind: "request", label: "GET /api/session (cookie attached)" });
     emit({
@@ -26,6 +26,6 @@ export function GET(req: NextRequest) {
 
 export const DELETE = post(async (req) => {
   const res = NextResponse.json({ signedIn: false });
-  clearSession(req, res);
+  await clearSession(req, res);
   return res;
 });

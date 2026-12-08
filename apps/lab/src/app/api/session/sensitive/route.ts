@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const POST = post(async (req) => {
   const { runId } = await readJson<{ runId?: string }>(req);
   if (!validRunId(runId)) return problem(400, "runId is required");
-  const session = getSession(req);
+  const session = await getSession(req);
   emit({ runId, from: "browser", to: "app", kind: "request", label: "POST /api/session/sensitive (change email)" });
   if (!session) {
     emit({ runId, from: "app", to: "browser", kind: "response", label: "401: not signed in", status: "fail" });

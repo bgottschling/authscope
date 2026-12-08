@@ -71,15 +71,15 @@ function classifyNetworkError(e: unknown): ProbeFailure {
 
 async function register(headers: Record<string, string>) {
   const u = new URL(TARGET);
-  authenticator = await new SoftAuthenticator({ rpId: u.hostname, origin: u.origin }).init();
+  // Kept only once the lab has stored the passkey: a registration cut off
+  // halfway must not leave the prober holding a passkey the lab never saw.
+  const fresh = await new SoftAuthenticator({ rpId: u.hostname, origin: u.origin }).init();
   const opts = await call<{ challenge: string; user: { id: string }; error?: string }>("/api/passkey/register/options", { body: { runId: RUN_ID, username: USERNAME }, headers });
   if (!opts.res.ok) throw new ProbeFailure(`http-${opts.res.status}`, `registration options: ${opts.body.error ?? opts.res.statusText}`);
-  const response = await authenticator.registrationJSON(opts.body.challenge, opts.body.user.id);
+  const response = await fresh.registrationJSON(opts.body.challenge, opts.body.user.id);
   const v = await call<{ error?: string }>("/api/passkey/register/verify", { body: { runId: RUN_ID, response }, headers });
-  if (!v.res.ok) {
-    authenticator = undefined;
-    throw new ProbeFailure(`http-${v.res.status}`, `registration: ${v.body.error ?? v.res.statusText}`);
-  }
+  if (!v.res.ok) throw new ProbeFailure(`http-${v.res.status}`, `registration: ${v.body.error ?? v.res.statusText}`);
+  authenticator = fresh;
   log("info", "registered a passkey for the returning-user probe");
 }
 

@@ -3,7 +3,7 @@ import { emit } from "@/lib/events";
 import { json, readJson, validRunId, problem } from "@/lib/http";
 import { post } from "@/lib/route";
 import { getSession } from "@/lib/session";
-import { store } from "@/lib/store";
+import { setVerifiedClaim, userById } from "@/lib/store";
 import { step } from "@/lib/telemetry";
 import { issueVerifiedClaim } from "@/lib/verifier";
 
@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
 export const POST = post(async (req) => {
   const { runId, attack } = await readJson<{ runId?: string; attack?: string }>(req);
   if (!validRunId(runId)) return problem(400, "runId is required");
-  const session = getSession(req);
-  const user = session?.userId ? store.users.get(session.userId) : undefined;
+  const session = await getSession(req);
+  const user = session?.userId ? await userById(session.userId) : undefined;
   const cred = user?.credentials.find((c) => c.id === session?.credentialId);
   if (!session || !user || !cred) return problem(401, "sign in with a passkey first; the claim gets bound to that passkey");
 
@@ -28,7 +28,7 @@ export const POST = post(async (req) => {
       emit({ runId, from: "attacker", to: "verifier", kind: "attack", label: "Gets the claim bound to a different key", status: "warn", payload: { note: "The claim will name a key that isn't this passkey, as if it were issued for someone else's device." } });
     }
     const { token, jkt } = await issueVerifiedClaim(user.id, bindJwk);
-    user.verifiedClaim = token;
+    await setVerifiedClaim(user.id, token);
     const claims = decodeJwt(token);
     emit({
       runId,

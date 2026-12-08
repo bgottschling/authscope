@@ -10,7 +10,7 @@ export const POST = post(async (req) => {
   if (!validRunId(runId)) return problem(400, "runId is required");
   let session;
   if (stepUp) {
-    session = getSession(req);
+    session = await getSession(req);
     if (!session?.userId) return problem(401, "step-up needs a passkey session first");
   }
   return json(await authenticationOptions(runId, session));

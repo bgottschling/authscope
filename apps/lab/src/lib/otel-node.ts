@@ -8,7 +8,7 @@ const NOT_RECORD = 0;
 const RECORD_AND_SAMPLED = 2;
 
 /** Paths too noisy to trace: the kubelet probes /api/health every few seconds. */
-const UNTRACED = ["/api/health"];
+const UNTRACED = ["/api/health", "/api/ready"];
 
 /**
  * Parent-based, except that root spans for probe requests are dropped. Next names

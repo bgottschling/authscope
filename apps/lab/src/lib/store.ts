@@ -1,7 +1,15 @@
-// In-memory state. A restart clears everything, which suits a lab.
-// Kept on globalThis so dev-mode hot reloads don't wipe it.
+// The lab's state, kept in Postgres: users and their passkeys, sessions,
+// pending challenges and OIDC requests. Every function awaits the schema
+// (ready()), so callers never see a half-migrated database.
+//
+// The live event stream (events.ts) stays in memory: it's a view of what
+// happened, and nothing depends on it after the page closes.
 
+import { createHash } from "node:crypto";
 import type { CredentialPublicKey } from "@authscope/engine/passkey";
+import { ready, sql } from "./db";
+
+export { sweep } from "./db";
 
 export interface StoredCredential {
   id: string;
@@ -24,7 +32,8 @@ export interface User {
 }
 
 export interface Session {
-  id: string;
+  /** SHA-256 of the cookie value: the cookie itself is never stored. */
+  idHash: string;
   userId?: string;
   method: "passkey" | "oidc";
   subject: string;
@@ -42,7 +51,8 @@ export interface PendingChallenge {
   kind: "register" | "login" | "stepup";
   runId: string;
   userId?: string;
-  sessionId?: string;
+  sessionIdHash?: string;
+  createdAt: number;
   expiresAt: number;
 }
 
@@ -53,39 +63,213 @@ export interface PendingOidc {
   codeVerifier: string;
   codeChallenge: string;
   attack?: string;
+  createdAt: number;
   expiresAt: number;
 }
-
-interface Store {
-  users: Map<string, User>;
-  usersByName: Map<string, string>;
-  sessions: Map<string, Session>;
-  challenges: Map<string, PendingChallenge>;
-  usedChallenges: Set<string>;
-  oidc: Map<string, PendingOidc>;
-  /** The last registration response per run, kept so the replay toggle can resend it. */
-  lastRegistration: Map<string, unknown>;
-}
-
-const g = globalThis as unknown as { __authscopeStore?: Store };
-export const store: Store = (g.__authscopeStore ??= {
-  users: new Map(),
-  usersByName: new Map(),
-  sessions: new Map(),
-  challenges: new Map(),
-  usedChallenges: new Set(),
-  oidc: new Map(),
-  lastRegistration: new Map(),
-});
 
 export function randomId(bytes = 16): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 }
 
-/** Drops expired challenges, OIDC requests and sessions. Cheap enough to run on each request. */
-export function sweep(now = Date.now()) {
-  for (const [k, v] of store.challenges) if (v.expiresAt < now) store.challenges.delete(k);
-  for (const [k, v] of store.oidc) if (v.expiresAt < now) store.oidc.delete(k);
-  for (const [k, v] of store.sessions) if (v.expiresAt < now) store.sessions.delete(k);
-  if (store.usedChallenges.size > 5000) store.usedChallenges.clear();
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("base64url");
+}
+
+// Row types as postgres.js returns them: timestamptz as Date, int8 as string.
+type Row = Record<string, unknown>;
+const ms = (d: unknown) => (d instanceof Date ? d.getTime() : undefined);
+const json = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+const opt = <T>(v: T | null | undefined): T | undefined => v ?? undefined;
+
+function toCredential(r: Row): StoredCredential {
+  return {
+    id: r.id as string,
+    publicKey: new Uint8Array(r.public_key as Uint8Array),
+    publicKeyJwk: json<CredentialPublicKey>(r.public_key_jwk),
+    counter: Number(r.counter),
+    transports: (r.transports as string[] | null) ?? undefined,
+    aaguid: r.aaguid as string,
+    authenticatorName: opt(r.authenticator_name as string | null),
+    backedUp: r.backed_up as boolean,
+    createdAt: ms(r.created_at)!,
+  };
+}
+
+function toSession(r: Row): Session {
+  return {
+    idHash: r.id_hash as string,
+    userId: opt(r.user_id as string | null),
+    method: r.method as Session["method"],
+    subject: r.subject as string,
+    createdAt: ms(r.created_at)!,
+    expiresAt: ms(r.expires_at)!,
+    lastUserVerifiedAt: ms(r.last_user_verified_at),
+    credentialId: opt(r.credential_id as string | null),
+    verifiedPerson: r.verified_person as boolean,
+    idTokenClaims: r.id_token_claims ? json<Record<string, unknown>>(r.id_token_claims) : undefined,
+  };
+}
+
+function toChallenge(r: Row): PendingChallenge {
+  return {
+    challenge: r.challenge as string,
+    kind: r.kind as PendingChallenge["kind"],
+    runId: r.run_id as string,
+    userId: opt(r.user_id as string | null),
+    sessionIdHash: opt(r.session_id_hash as string | null),
+    createdAt: ms(r.created_at)!,
+    expiresAt: ms(r.expires_at)!,
+  };
+}
+
+// ---------- Users and passkeys ----------
+
+/** Finds the user by name (case-insensitive), creating them if new. */
+export async function userByNameOrCreate(name: string): Promise<User> {
+  await ready();
+  const [u] = await sql`
+    insert into users (id, name, name_key) values (${randomId(16)}, ${name}, ${name.toLowerCase()})
+    on conflict (name_key) do update set name_key = excluded.name_key
+    returning id, name, verified_claim`;
+  return { id: u!.id, name: u!.name, verifiedClaim: opt(u!.verified_claim), credentials: await credentialsOf(u!.id) };
+}
+
+export async function userById(id: string): Promise<User | undefined> {
+  await ready();
+  const [u] = await sql`select id, name, verified_claim from users where id = ${id}`;
+  if (!u) return undefined;
+  return { id: u.id, name: u.name, verifiedClaim: opt(u.verified_claim), credentials: await credentialsOf(u.id) };
+}
+
+async function credentialsOf(userId: string): Promise<StoredCredential[]> {
+  const rows = await sql`select * from credentials where user_id = ${userId} order by created_at`;
+  return rows.map(toCredential);
+}
+
+/** The passkey with this ID and the user it belongs to. */
+export async function findCredential(id: string): Promise<{ user: User; cred: StoredCredential } | undefined> {
+  await ready();
+  const [r] = await sql`select * from credentials where id = ${id}`;
+  if (!r) return undefined;
+  const user = await userById(r.user_id);
+  return user && { user, cred: toCredential(r) };
+}
+
+export async function addCredential(userId: string, c: StoredCredential): Promise<void> {
+  await ready();
+  await sql`
+    insert into credentials (id, user_id, public_key, public_key_jwk, counter, transports, aaguid, authenticator_name, backed_up)
+    values (${c.id}, ${userId}, ${c.publicKey}, ${JSON.stringify(c.publicKeyJwk)}::jsonb, ${c.counter}, ${c.transports ?? []},
+            ${c.aaguid}, ${c.authenticatorName ?? null}, ${c.backedUp})`;
+}
+
+export async function recordCredentialUse(id: string, counter: number): Promise<void> {
+  await sql`update credentials set counter = ${counter}, last_used_at = now() where id = ${id}`;
+}
+
+export async function setVerifiedClaim(userId: string, token: string): Promise<void> {
+  await ready();
+  await sql`update users set verified_claim = ${token} where id = ${userId}`;
+}
+
+// ---------- Challenges ----------
+
+export async function saveChallenge(c: Omit<PendingChallenge, "createdAt">): Promise<void> {
+  await ready();
+  await sql`
+    insert into challenges (challenge, kind, run_id, user_id, session_id_hash, expires_at)
+    values (${c.challenge}, ${c.kind}, ${c.runId}, ${c.userId ?? null}, ${c.sessionIdHash ?? null}, ${new Date(c.expiresAt)})`;
+}
+
+/** The newest unexpired challenge of this kind for the run. */
+export async function latestPending(runId: string, kind: PendingChallenge["kind"]): Promise<PendingChallenge | undefined> {
+  await ready();
+  const [r] = await sql`
+    select * from challenges
+    where run_id = ${runId} and kind = ${kind} and expires_at > now()
+    order by expires_at desc limit 1`;
+  return r ? toChallenge(r) : undefined;
+}
+
+/**
+ * Spends a challenge. Deleting and reading it in one statement makes it
+ * single-use even under concurrent requests: only one caller gets `true`.
+ */
+export async function consumeChallenge(challenge: string): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    const gone = await tx`delete from challenges where challenge = ${challenge} returning challenge`;
+    await tx`insert into used_challenges (challenge) values (${challenge}) on conflict do nothing`;
+    return gone.length === 1;
+  });
+}
+
+export async function wasUsed(challenge: string): Promise<boolean> {
+  await ready();
+  const [r] = await sql`select 1 from used_challenges where challenge = ${challenge}`;
+  return Boolean(r);
+}
+
+export async function saveLastRegistration(runId: string, response: unknown): Promise<void> {
+  await sql`
+    insert into last_registrations (run_id, response) values (${runId}, ${JSON.stringify(response)}::jsonb)
+    on conflict (run_id) do update set response = excluded.response, created_at = now()`;
+}
+
+export async function lastRegistration<T>(runId: string): Promise<T | undefined> {
+  await ready();
+  const [r] = await sql`select response from last_registrations where run_id = ${runId}`;
+  return r ? json<T>(r.response) : undefined;
+}
+
+// ---------- Sessions ----------
+
+export async function insertSession(s: Session): Promise<void> {
+  await ready();
+  await sql`
+    insert into sessions (id_hash, user_id, method, subject, credential_id, verified_person, last_user_verified_at, id_token_claims, created_at, expires_at)
+    values (${s.idHash}, ${s.userId ?? null}, ${s.method}, ${s.subject}, ${s.credentialId ?? null}, ${s.verifiedPerson},
+            ${s.lastUserVerifiedAt ? new Date(s.lastUserVerifiedAt) : null},
+            ${s.idTokenClaims ? JSON.stringify(s.idTokenClaims) : null}::jsonb,
+            ${new Date(s.createdAt)}, ${new Date(s.expiresAt)})`;
+}
+
+export async function sessionByToken(token: string): Promise<Session | undefined> {
+  await ready();
+  const [r] = await sql`select * from sessions where id_hash = ${hashToken(token)} and expires_at > now()`;
+  return r ? toSession(r) : undefined;
+}
+
+export async function deleteSessionByToken(token: string): Promise<void> {
+  await ready();
+  await sql`delete from sessions where id_hash = ${hashToken(token)}`;
+}
+
+export async function markUserVerified(idHash: string, at = Date.now()): Promise<void> {
+  await sql`update sessions set last_user_verified_at = ${new Date(at)} where id_hash = ${idHash}`;
+}
+
+// ---------- OIDC requests ----------
+
+export async function saveOidcRequest(p: Omit<PendingOidc, "createdAt">): Promise<void> {
+  await ready();
+  await sql`
+    insert into oidc_requests (state, run_id, nonce, code_verifier, code_challenge, attack, expires_at)
+    values (${p.state}, ${p.runId}, ${p.nonce}, ${p.codeVerifier}, ${p.codeChallenge}, ${p.attack ?? null}, ${new Date(p.expiresAt)})`;
+}
+
+/** Reads and deletes the request in one step: a state works for one callback only. */
+export async function takeOidcRequest(state: string): Promise<PendingOidc | undefined> {
+  await ready();
+  const [r] = await sql`delete from oidc_requests where state = ${state} and expires_at > now() returning *`;
+  if (!r) return undefined;
+  return {
+    state: r.state,
+    runId: r.run_id,
+    nonce: r.nonce,
+    codeVerifier: r.code_verifier,
+    codeChallenge: r.code_challenge,
+    attack: opt(r.attack),
+    createdAt: ms(r.created_at)!,
+    expiresAt: ms(r.expires_at)!,
+  };
 }
