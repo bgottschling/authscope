@@ -42,15 +42,15 @@ groups:
               expr: |
                 (
                   (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[1h])) or vector(0))
-                  / sum(rate(authscope_signin_attempts_total{attack="none"}[1h]))
+                  / sum(rate(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[1h]))
                 ) > (14.4 * 0.01)
                 and on()
                 (
                   (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[5m])) or vector(0))
-                  / sum(rate(authscope_signin_attempts_total{attack="none"}[5m]))
+                  / sum(rate(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[5m]))
                 ) > (14.4 * 0.01)
                 and on()
-                sum(increase(authscope_signin_attempts_total{attack="none"}[1h])) >= 10
+                sum(increase(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[1h])) >= 10
           - refId: C
             datasourceUid: __expr__
             model:
@@ -83,15 +83,15 @@ groups:
               expr: |
                 (
                   (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[6h])) or vector(0))
-                  / sum(rate(authscope_signin_attempts_total{attack="none"}[6h]))
+                  / sum(rate(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[6h]))
                 ) > (6 * 0.01)
                 and on()
                 (
                   (sum(rate(authscope_signin_attempts_total{attack="none",outcome="failure"}[30m])) or vector(0))
-                  / sum(rate(authscope_signin_attempts_total{attack="none"}[30m]))
+                  / sum(rate(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[30m]))
                 ) > (6 * 0.01)
                 and on()
-                sum(increase(authscope_signin_attempts_total{attack="none"}[6h])) >= 30
+                sum(increase(authscope_signin_attempts_total{attack="none",outcome!="rejected"}[6h])) >= 30
           - refId: C
             datasourceUid: __expr__
             model:

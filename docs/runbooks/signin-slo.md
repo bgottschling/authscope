@@ -6,10 +6,10 @@ Dashboard: **AuthScope: sign-in SLOs** in Grafana (https://grafana.authscope.loc
 
 | SLO | Objective | SLI | Source |
 | --- | --- | --- | --- |
-| Sign-in success | 99% of legitimate sign-ins succeed | `authscope_signin_attempts_total{attack="none"}`, success over all | the lab |
+| Sign-in success | 99% of legitimate sign-ins succeed | `authscope_signin_attempts_total{attack="none",outcome!="rejected"}`, success over all | the lab |
 | Sign-in time | 95% of passkey sign-ins finish within 5s | `authscope_signin_duration_seconds{method="passkey"}`, share under `le="5"` | the lab |
 
-Attack runs (`attack!="none"`) are left out: they're meant to fail. OIDC sign-in time is left out of the time SLO because it includes typing at Keycloak.
+Attack runs (`attack!="none"`) are left out: they're meant to fail. So are `rejected` sign-ins, the user's own mistakes (a wrong password, or a throttled account): they say nothing about whether the service works. OIDC sign-in time is left out of the time SLO because it includes typing at Keycloak.
 
 The lab only counts sign-ins that reach it. The synthetic prober (`apps/prober`) signs in every 15s from inside the cluster through the public URL, so DNS, the gateway, TLS and the lab all sit on its path. Its `authscope_probe_runs_total{reason=...}` shows failures the lab's metrics can't see.
 

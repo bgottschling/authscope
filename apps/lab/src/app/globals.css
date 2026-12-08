@@ -13,6 +13,7 @@
   --lane-browser: #e7f0ff;
   --lane-authenticator: #f1e9ff;
   --lane-app: #e6f6ee;
+  --lane-database: #eef0f3;
   --lane-idp: #fff4e0;
   --lane-verifier: #e8f7f9;
   --lane-attacker: #ffe8ee;
@@ -36,6 +37,7 @@
     --lane-browser: #1d2a44;
     --lane-authenticator: #2a2140;
     --lane-app: #17332a;
+    --lane-database: #252a33;
     --lane-idp: #3a2e17;
     --lane-verifier: #173238;
     --lane-attacker: #3d1a26;
@@ -103,6 +105,7 @@ main { background: var(--bg); }
 .lane-head.browser { fill: var(--lane-browser); }
 .lane-head.authenticator { fill: var(--lane-authenticator); }
 .lane-head.app { fill: var(--lane-app); }
+.lane-head.database { fill: var(--lane-database); }
 .lane-head.idp { fill: var(--lane-idp); }
 .lane-head.verifier { fill: var(--lane-verifier); }
 .lane-head.attacker { fill: var(--lane-attacker); }

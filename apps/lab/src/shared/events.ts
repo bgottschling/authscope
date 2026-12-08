@@ -1,11 +1,12 @@
 import type { Check } from "@authscope/engine";
 
-export type Actor = "browser" | "authenticator" | "app" | "idp" | "verifier" | "attacker";
+export type Actor = "browser" | "authenticator" | "app" | "database" | "idp" | "verifier" | "attacker";
 
 export const ACTORS: { id: Actor; label: string }[] = [
   { id: "browser", label: "Browser" },
   { id: "authenticator", label: "Authenticator" },
   { id: "app", label: "AuthScope app" },
+  { id: "database", label: "Lab database" },
   { id: "idp", label: "Keycloak" },
   { id: "verifier", label: "Mock verifier" },
   { id: "attacker", label: "Attacker" },

@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./passkey": "./src/passkey/index.ts",
     "./oidc": "./src/oidc/index.ts",
+    "./password": "./src/password/index.ts",
     "./saml": "./src/saml/index.ts",
     "./util": "./src/util/index.ts",
     "./testing": "./src/testing/index.ts"

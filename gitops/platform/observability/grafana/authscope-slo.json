@@ -24,7 +24,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"success\"}[1h])) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[1h]))",
+          "expr": "sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"success\"}[1h])) / sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[1h]))",
           "instant": true
         }
       ],
@@ -49,7 +49,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "1 - ((sum(increase(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[7d])) or vector(0)) / sum(increase(authscope_signin_attempts_total{attack=\"none\"}[7d]))) / 0.01",
+          "expr": "1 - ((sum(increase(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[7d])) or vector(0)) / sum(increase(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[7d]))) / 0.01",
           "instant": true
         }
       ],
@@ -143,7 +143,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (method, outcome) (rate(authscope_signin_attempts_total{attack=\"none\"}[$__rate_interval]))",
+          "expr": "sum by (method, outcome) (rate(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[$__rate_interval]))",
           "legendFormat": "{{method}} {{outcome}}"
         }
       ],
@@ -165,17 +165,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[5m])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[5m]))) / 0.01",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[5m])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[5m]))) / 0.01",
           "legendFormat": "5m"
         },
         {
           "refId": "B",
-          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[1h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[1h]))) / 0.01",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[1h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[1h]))) / 0.01",
           "legendFormat": "1h"
         },
         {
           "refId": "C",
-          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[6h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\"}[6h]))) / 0.01",
+          "expr": "((sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome=\"failure\"}[6h])) or vector(0)) / sum(rate(authscope_signin_attempts_total{attack=\"none\",outcome!=\"rejected\"}[6h]))) / 0.01",
           "legendFormat": "6h"
         }
       ],

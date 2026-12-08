@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
             label: "GET /auth?prompt=create: Keycloak shows its sign-up form",
             payload: {
               steps: [
-                "Fill in the form. The password policy is length, not symbols: at least 12 characters, and not your username or email.",
+                "Fill in the form. The password policy is length, not symbols: at least 15 characters, and not your username or email.",
                 `Keycloak emails a link to confirm the address. Open it from the lab's inbox: ${config.mailUrl}`,
                 "The link finishes the sign-up, and Keycloak sends the browser back here with a code, like any sign-in.",
               ],

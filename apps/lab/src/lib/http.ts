@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { RUN_ID } from "@/shared/events";
 
-export function json(body: unknown, status = 200) {
-  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+export function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
-export function problem(status: number, message: string, extra: Record<string, unknown> = {}) {
-  return json({ error: message, ...extra }, status);
+export function problem(status: number, message: string, extra: Record<string, unknown> = {}, headers?: Record<string, string>) {
+  return json({ error: message, ...extra }, status, headers);
 }
 
 export async function readJson<T>(req: NextRequest): Promise<T> {

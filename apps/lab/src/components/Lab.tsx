@@ -7,6 +7,13 @@ import { Inspector } from "./Inspector";
 import { SequenceDiagram } from "./SequenceDiagram";
 
 type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbound";
+type Storage = "argon2id" | "sha256" | "plain";
+
+const STORAGE_CHOICES: readonly (readonly [Storage, string])[] = [
+  ["argon2id", "Argon2id (the right way)"],
+  ["sha256", "SHA-256, no salt"],
+  ["plain", "Plain text"],
+];
 
 interface SessionInfo {
   signedIn: boolean;
@@ -44,6 +51,13 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string }>();
   const [session, setSession] = useState<SessionInfo>({ signedIn: false });
   const [supported, setSupported] = useState(true);
+  const [pw, setPw] = useState<{ username: string; password: string; storage: Storage; policy: boolean; throttle: boolean }>({
+    username: "alice",
+    password: "",
+    storage: "argon2id",
+    policy: true,
+    throttle: true,
+  });
   const seen = useRef(new Set<string>());
   const oidcIntent = useRef<"signin" | "register">("signin");
 
@@ -167,6 +181,26 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     }, 500);
   };
 
+  const pwRegister = () =>
+    run("pw-register", async () => {
+      await api("/api/password/register", { runId, username: pw.username, password: pw.password, storage: pw.storage, enforcePolicy: pw.policy, throttled: pw.throttle });
+      return `Account ${pw.username} created. Now sign in, or attack it.`;
+    });
+
+  const pwSignIn = () =>
+    run("pw-login", async () => {
+      const r = await api<{ user: string }>("/api/password/login", { runId, username: pw.username, password: pw.password });
+      return `Signed in as ${r.user} with a password.`;
+    });
+
+  const pwAttack = (attack: "leak" | "guess") =>
+    run(`pw-${attack}`, async () => {
+      const r = await api<{ cracked?: boolean; takenOver?: boolean; throttled?: boolean; guesses: number }>("/api/password/attack", { runId, username: pw.username, attack });
+      if (attack === "leak") return r.cracked ? `The attacker cracked ${pw.username}'s password.` : `The attacker didn't crack it in ${r.guesses} guesses; the diagram shows why.`;
+      if (r.takenOver) return `The attacker got into ${pw.username} on guess ${r.guesses}.`;
+      return r.throttled ? `Throttling stopped the attacker after ${r.guesses} guesses.` : `No guess worked, but nothing stopped the attacker.`;
+    });
+
   const verify = () => run("verify", async () => {
     await api("/api/verifier", { runId, attack: attackOf("verify") || undefined });
     return "Claim issued. Sign in with your passkey to see the binding check.";
@@ -194,7 +228,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       <header className="topbar">
         <div>
           <h1>AuthScope</h1>
-          <p>Real passkey and OIDC sign-ins, drawn step by step.</p>
+          <p>Real passkey, OIDC and password sign-ins, drawn step by step.</p>
         </div>
         <div className="session-chip" data-signed-in={session.signedIn}>
           {session.signedIn ? (
@@ -259,6 +293,50 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
               </a>
               .
             </p>
+          </section>
+
+          <section className="flow">
+            <h2>Passwords, the older way</h2>
+            <p className="hint">Never type a real password here: the lab stores it the way you pick, plain text included, for up to a day.</p>
+            <label>
+              Username
+              <input value={pw.username} onChange={(e) => setPw((p) => ({ ...p, username: e.target.value }))} maxLength={32} autoComplete="off" />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={pw.password}
+                onChange={(e) => setPw((p) => ({ ...p, password: e.target.value }))}
+                maxLength={256}
+                autoComplete="off"
+                placeholder="15+ characters, or a weak one with the policy off"
+              />
+            </label>
+            <div className="radio" role="radiogroup" aria-label="How the server stores the password">
+              {STORAGE_CHOICES.map(([v, l]) => (
+                <label key={v}>
+                  <input type="radio" name="pw-storage" checked={pw.storage === v} onChange={() => setPw((p) => ({ ...p, storage: v }))} /> {l}
+                </label>
+              ))}
+            </div>
+            <Toggle label="Enforce the password policy" checked={pw.policy} onChange={(on) => setPw((p) => ({ ...p, policy: on }))} />
+            <Toggle label="Throttle wrong guesses" checked={pw.throttle} onChange={(on) => setPw((p) => ({ ...p, throttle: on }))} />
+            <div className="button-row">
+              <button onClick={pwRegister} disabled={disabled || !pw.password}>
+                {busy === "pw-register" ? "Working…" : "Create account"}
+              </button>
+              <button onClick={pwSignIn} disabled={disabled || !pw.password}>
+                {busy === "pw-login" ? "Working…" : "Sign in"}
+              </button>
+            </div>
+            <button className="attack-button" onClick={() => pwAttack("leak")} disabled={disabled}>
+              {busy === "pw-leak" ? "Cracking…" : "Attack: leak the table and crack it"}
+            </button>
+            <button className="attack-button" onClick={() => pwAttack("guess")} disabled={disabled}>
+              {busy === "pw-guess" ? "Guessing…" : "Attack: guess online with common passwords"}
+            </button>
+            <p className="hint">Storage, policy and throttling are fixed when the account is created. Accounts belong to this run: clearing the diagram starts over.</p>
           </section>
 
           <section className="flow">

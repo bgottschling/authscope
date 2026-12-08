@@ -8,7 +8,7 @@ import postgres from "postgres";
 
 type Sql = postgres.Sql;
 
-const g = globalThis as unknown as { __authscopeSql?: Sql; __authscopeReady?: Promise<void> };
+const g = globalThis as unknown as { __authscopeSql?: Sql; __authscopeReady?: Promise<void>; __authscopeReadyFor?: string };
 
 /** One pool per process, kept across dev-mode hot reloads. */
 export const sql: Sql = (g.__authscopeSql ??= postgres({
@@ -113,6 +113,30 @@ const MIGRATIONS: { id: string; sql: string }[] = [
         add column intent text not null default 'signin' check (intent in ('signin', 'register'));
     `,
   },
+  {
+    // The passwords lab. Accounts belong to one run, so visitors can't guess
+    // each other's, and they're swept after a day: the lab may store a
+    // password in plain text on purpose.
+    id: "0003_password_accounts",
+    sql: `
+      create table password_accounts (
+        run_id       text not null,
+        username_key text not null,
+        username     text not null,
+        storage      text not null check (storage in ('argon2id', 'sha256', 'plain')),
+        secret       text not null,
+        throttled    boolean not null default true,
+        failed_count integer not null default 0,
+        locked_until timestamptz,
+        created_at   timestamptz not null default now(),
+        primary key (run_id, username_key)
+      );
+      create index password_accounts_created_at on password_accounts (created_at);
+
+      alter table sessions drop constraint sessions_method_check;
+      alter table sessions add constraint sessions_method_check check (method in ('passkey', 'oidc', 'password'));
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */
@@ -138,6 +162,13 @@ async function migrate() {
  * failure is retried on the next call rather than cached.
  */
 export function ready(): Promise<void> {
+  // Keyed by the newest migration: a dev server that hot-reloads code with a
+  // new migration (globalThis survives the reload) runs it instead of skipping it.
+  const latest = MIGRATIONS.at(-1)!.id;
+  if (g.__authscopeReadyFor !== latest) {
+    g.__authscopeReadyFor = latest;
+    g.__authscopeReady = undefined;
+  }
   g.__authscopeReady ??= migrate().catch((e) => {
     g.__authscopeReady = undefined;
     throw e;
@@ -147,7 +178,7 @@ export function ready(): Promise<void> {
 
 let lastSweep = 0;
 
-/** Deletes expired challenges, OIDC requests and sessions, at most once a minute. */
+/** Deletes expired challenges, OIDC requests, sessions and day-old password accounts, at most once a minute. */
 export async function sweep(now = Date.now()) {
   if (now - lastSweep < 60_000) return;
   lastSweep = now;
@@ -157,6 +188,7 @@ export async function sweep(now = Date.now()) {
   await sql`delete from sessions where expires_at < now()`;
   await sql`delete from used_challenges where used_at < now() - interval '1 day'`;
   await sql`delete from last_registrations where created_at < now() - interval '1 day'`;
+  await sql`delete from password_accounts where created_at < now() - interval '1 day'`;
 }
 
 /** For the readiness probe: the database answers and the schema is current. */

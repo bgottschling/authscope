@@ -40,10 +40,13 @@ const ALG_NAMES: Record<number, string> = { [-7]: "ES256", [-8]: "EdDSA", [-257]
 
 export class FlowError extends Error {
   readonly status: number;
+  /** Extra response headers, such as Retry-After on a 429. */
+  readonly headers?: Record<string, string>;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, headers?: Record<string, string>) {
     super(message);
     this.status = status;
+    this.headers = headers;
   }
 }
 

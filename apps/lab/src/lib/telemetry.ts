@@ -38,8 +38,12 @@ export function markFailed(reason: string) {
   span?.setAttribute("authscope.failure", reason);
 }
 
-/** Records one finished sign-in for the SLOs: success rate and p95 duration. */
-export function recordSignIn(method: "passkey" | "oidc", outcome: "success" | "failure", seconds?: number, attack?: string) {
+/**
+ * Records one finished sign-in for the SLOs: success rate and p95 duration.
+ * "rejected" is the user's mistake (a wrong password), not the service's: the
+ * success-rate SLO leaves it out.
+ */
+export function recordSignIn(method: "passkey" | "oidc" | "password", outcome: "success" | "failure" | "rejected", seconds?: number, attack?: string) {
   const attrs = { method, outcome, attack: attack ?? "none" };
   attempts.add(1, attrs);
   if (seconds !== undefined && outcome === "success") duration.record(seconds, { method });

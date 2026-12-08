@@ -37,13 +37,15 @@ attacks that work against it and the checks that stop them.
 - [x] Password policy: length over composition rules, as NIST SP 800-63B recommends
 
 **Before passkeys: the older methods**
-- [ ] Passwords: how they're stored (plain text, a fast hash, Argon2id) and what a database leak gives away for each
-- [ ] Attacks: credential stuffing, password spraying, brute force, and the defenses (rate limits, lockout, breached-password checks)
+- [x] Passwords: how they're stored (plain text, a fast hash, Argon2id) and what a database leak gives away for each, cracked live
+- [x] Online guessing against one account, and throttling that doubles the wait (PW-04)
+- [x] Policy: 15 characters, a common-password list, no composition rules (NIST SP 800-63B-4)
+- [ ] Credential stuffing and password spraying across accounts, and breached-password checks (the Pwned Passwords range API)
 - [ ] TOTP authenticator apps: enrollment by QR code, the shared secret, clock drift
 - [ ] Email codes and magic links, delivered to the lab's inbox
 - [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
 - [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey
-- [ ] Account enumeration through sign-in, sign-up and reset messages
+- [ ] Account enumeration through sign-in, sign-up and reset messages (sign-in answers the same already; sign-up's "taken" is flagged as PW-05)
 
 **SAML 2.0**
 - [ ] SAML in the shared engine: decode, verify signatures, check conditions

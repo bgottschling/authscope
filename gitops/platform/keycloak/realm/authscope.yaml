@@ -17,9 +17,10 @@ registrationAllowed: true
 registrationEmailAsUsername: false
 verifyEmail: true
 resetPasswordAllowed: true
-# Length over composition rules (NIST SP 800-63B): long passphrases pass,
-# "Password1!" style rules aren't required. Not the username, not the email.
-passwordPolicy: length(12) and maxLength(128) and notUsername and notEmail
+# Length over composition rules (NIST SP 800-63B-4): 15 characters when the
+# password is the only factor, no "Password1!" style rules. Not the username,
+# not the email. The lab's own passwords use the same rule.
+passwordPolicy: length(15) and maxLength(128) and notUsername and notEmail
 
 # Mail goes to the lab's mail catcher inside the cluster, never out.
 smtpServer:

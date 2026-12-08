@@ -10,7 +10,7 @@ export function post(handler: (req: NextRequest) => Promise<Response>) {
     try {
       return await handler(req);
     } catch (e) {
-      if (e instanceof FlowError) return problem(e.status, e.message);
+      if (e instanceof FlowError) return problem(e.status, e.message, {}, e.headers);
       console.error(e);
       return problem(500, (e as Error).message ?? "internal error");
     }

@@ -35,7 +35,7 @@ export interface Session {
   /** SHA-256 of the cookie value: the cookie itself is never stored. */
   idHash: string;
   userId?: string;
-  method: "passkey" | "oidc";
+  method: "passkey" | "oidc" | "password";
   subject: string;
   createdAt: number;
   expiresAt: number;
@@ -275,4 +275,76 @@ export async function takeOidcRequest(state: string): Promise<PendingOidc | unde
     createdAt: ms(r.created_at)!,
     expiresAt: ms(r.expires_at)!,
   };
+}
+
+// ---------- Password accounts ----------
+
+export interface PasswordAccount {
+  runId: string;
+  username: string;
+  storage: "argon2id" | "sha256" | "plain";
+  secret: string;
+  throttled: boolean;
+  failedCount: number;
+  lockedUntil?: number;
+  createdAt: number;
+}
+
+function toPasswordAccount(r: Row): PasswordAccount {
+  return {
+    runId: r.run_id as string,
+    username: r.username as string,
+    storage: r.storage as PasswordAccount["storage"],
+    secret: r.secret as string,
+    throttled: r.throttled as boolean,
+    failedCount: r.failed_count as number,
+    lockedUntil: ms(r.locked_until),
+    createdAt: ms(r.created_at)!,
+  };
+}
+
+const key = (username: string) => username.normalize("NFKC").toLowerCase();
+
+/** Creates the account; false if the run already has one by that name. */
+export async function createPasswordAccount(a: Pick<PasswordAccount, "runId" | "username" | "storage" | "secret" | "throttled">): Promise<boolean> {
+  await ready();
+  const rows = await sql`
+    insert into password_accounts (run_id, username_key, username, storage, secret, throttled)
+    values (${a.runId}, ${key(a.username)}, ${a.username}, ${a.storage}, ${a.secret}, ${a.throttled})
+    on conflict do nothing
+    returning username`;
+  return rows.length === 1;
+}
+
+export async function passwordAccount(runId: string, username: string): Promise<PasswordAccount | undefined> {
+  await ready();
+  const [r] = await sql`select * from password_accounts where run_id = ${runId} and username_key = ${key(username)}`;
+  return r ? toPasswordAccount(r) : undefined;
+}
+
+/** Every account in the run, as a leaked table would show them. */
+export async function passwordAccountsInRun(runId: string, limit = 20): Promise<PasswordAccount[]> {
+  await ready();
+  const rows = await sql`select * from password_accounts where run_id = ${runId} order by created_at limit ${limit}`;
+  return rows.map(toPasswordAccount);
+}
+
+/**
+ * Counts a failed guess and sets the wait that follows it, under a row lock so
+ * concurrent guesses can't share one count. Returns the new count and wait.
+ */
+export async function recordPasswordFailure(runId: string, username: string, delayFor: (failures: number) => number): Promise<{ failedCount: number; lockedUntil?: number }> {
+  return sql.begin(async (tx) => {
+    const [r] = await tx`select failed_count from password_accounts where run_id = ${runId} and username_key = ${key(username)} for update`;
+    if (!r) return { failedCount: 0 };
+    const failedCount = (r.failed_count as number) + 1;
+    const delay = delayFor(failedCount);
+    const lockedUntil = delay > 0 ? new Date(Date.now() + delay * 1000) : null;
+    await tx`update password_accounts set failed_count = ${failedCount}, locked_until = ${lockedUntil} where run_id = ${runId} and username_key = ${key(username)}`;
+    return { failedCount, lockedUntil: lockedUntil?.getTime() };
+  });
+}
+
+export async function resetPasswordFailures(runId: string, username: string): Promise<void> {
+  await sql`update password_accounts set failed_count = 0, locked_until = null where run_id = ${runId} and username_key = ${key(username)}`;
 }
