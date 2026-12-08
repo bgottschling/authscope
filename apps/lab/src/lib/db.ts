@@ -192,6 +192,32 @@ const MIGRATIONS: { id: string; sql: string }[] = [
         check (method in ('passkey', 'oidc', 'password', 'password+totp', 'email-code', 'magic-link'));
     `,
   },
+  {
+    // What the lab sends by email: sign-in codes, magic links and password
+    // resets. Only a keyed hash of each code or token is stored. The settings
+    // in force when it was sent travel with it, so using it later follows them.
+    id: "0005_email_tokens",
+    sql: `
+      create table email_tokens (
+        token_hash   text primary key,      -- HMAC-SHA256 under the app's key
+        run_id       text not null,
+        username_key text not null,
+        purpose      text not null check (purpose in ('code', 'link', 'reset')),
+        browser_hash text,                  -- links: the requesting browser's binding cookie, hashed
+        one_click    boolean not null default false,
+        single_use   boolean not null default true,
+        max_attempts integer,               -- codes: wrong tries allowed; null is no limit
+        attempts     integer not null default 0,
+        sign_out_all boolean not null default true,
+        used_at      timestamptz,
+        created_at   timestamptz not null default now(),
+        expires_at   timestamptz not null,
+        foreign key (run_id, username_key) references password_accounts (run_id, username_key) on delete cascade
+      );
+      create index email_tokens_account on email_tokens (run_id, username_key, purpose, created_at desc);
+      create index email_tokens_expires_at on email_tokens (expires_at);
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */
@@ -245,6 +271,7 @@ export async function sweep(now = Date.now()) {
   await sql`delete from last_registrations where created_at < now() - interval '1 day'`;
   await sql`delete from password_accounts where created_at < now() - interval '1 day'`;
   await sql`delete from mfa_tickets where expires_at < now()`;
+  await sql`delete from email_tokens where expires_at < now() - interval '1 day'`;
 }
 
 /** For the readiness probe: the database answers and the schema is current. */

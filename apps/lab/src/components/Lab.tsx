@@ -6,6 +6,7 @@ import type { Actor, FlowEvent } from "@/shared/events";
 import { Inspector } from "./Inspector";
 import { SequenceDiagram } from "./SequenceDiagram";
 import { Toggle } from "./Toggle";
+import { EmailSection } from "./Email";
 import { TotpSection } from "./Totp";
 
 type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbound";
@@ -115,6 +116,13 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
   useEffect(() => {
     if (runId) void refreshSession();
   }, [runId, refreshSession]);
+
+  // A magic link or reset opened in another tab changes the session: check when this tab is back in front.
+  useEffect(() => {
+    const onFocus = () => void refreshSession();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshSession]);
 
   useEffect(() => {
     const onMessage = (m: MessageEvent) => {
@@ -258,7 +266,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       <header className="topbar">
         <div>
           <h1>AuthScope</h1>
-          <p>Real passkey, OIDC, password and authenticator-code sign-ins, drawn step by step.</p>
+          <p>Real passkey, OIDC, password, authenticator-code and email sign-ins, drawn step by step.</p>
         </div>
         <div className="session-chip" data-signed-in={session.signedIn}>
           {session.signedIn ? (
@@ -389,6 +397,8 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
             api={api}
             local={local}
           />
+
+          <EmailSection runId={runId} username={pw.username} busy={busy} disabled={disabled} run={run} api={api} local={local} />
 
           <section className="flow">
             <h2>Verified identity (mock)</h2>

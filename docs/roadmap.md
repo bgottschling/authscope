@@ -44,7 +44,9 @@ attacks that work against it and the checks that stop them.
 - [x] Credential stuffing with a mock leak, and password spraying with seasonal passwords, across a seeded directory of colleagues (PW-07)
 - [x] TOTP authenticator apps: set-up by QR code, or a simulated app in the page with a clock you can set wrong; codes computed step by step (RFC 4226 and 6238); recovery codes
 - [x] TOTP's weak spots: a secret stored in plain text (TOTP-01), a code accepted twice (TOTP-02), wrong-code limits per sign-in attempt instead of per account, as in AuthQuake (TOTP-03), a window wider than one step (TOTP-04); and stuffing that finds a password but stops at the code step
-- [ ] Email codes and magic links, delivered to the lab's inbox, and password reset (with its enumeration risk)
+- [x] Email sign-in codes and magic links over real SMTP to the lab's mail catcher, read in each run's own inbox; the SMTP conversation drawn step by step
+- [x] Their weak spots: no limit on code guesses or new codes (EMAIL-01), links that sign in on GET, which mail scanners use up (EMAIL-02), links any browser can use, so an attacker's own link signs you in as them (EMAIL-03)
+- [x] Password reset: the link built from the Host header (RESET-01), links that work twice or for days (RESET-02), sessions that survive the reset (RESET-03), and a reset form that names real accounts by its answers or its timing (PW-05)
 - [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
 - [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey
 - [x] Account enumeration through sign-in messages, timing and 429s, and sign-up's "taken" (PW-05)

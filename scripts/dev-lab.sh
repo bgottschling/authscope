@@ -60,5 +60,19 @@ APP_DB_PASSWORD=%s
   export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=authscope PGUSER=authscope PGPASSWORD="$APP_DB_PASSWORD"
 fi
 
+# Mail for dev: Mailpit on 127.0.0.1:1025 (SMTP) and :8025 (inbox and API),
+# the same mail catcher the cluster runs. Nothing leaves the machine.
+if [[ -z "${SMTP_HOST:-}" ]] && command -v docker >/dev/null 2>&1; then
+  name=authscope-dev-mailpit
+  if [[ -z "$(docker ps -q --filter "name=^${name}$")" ]]; then
+    if [[ -n "$(docker ps -aq --filter "name=^${name}$")" ]]; then
+      docker start "$name" >/dev/null
+    else
+      MSYS_NO_PATHCONV=1 docker run -d --name "$name" -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025         -e MP_MAX_MESSAGES=500 -e MP_DISABLE_VERSION_CHECK=true axllent/mailpit:v1.34.1 >/dev/null
+    fi
+  fi
+  export SMTP_HOST=127.0.0.1 SMTP_PORT=1025 MAILPIT_API_URL=http://127.0.0.1:8025 MAIL_URL=http://127.0.0.1:8025
+fi
+
 cd "$ROOT/apps/lab"
 exec node node_modules/next/dist/bin/next dev -p "${PORT:-3000}"

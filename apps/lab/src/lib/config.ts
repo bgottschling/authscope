@@ -19,6 +19,8 @@ export const config = {
     /** Set after a right password when a code is still due; holds no session. */
     mfaCookie: process.env.NODE_ENV === "production" && publicUrl.protocol === "https:" ? "__Host-authscope-mfa" : "authscope-mfa",
     mfaSeconds: 5 * 60,
+    /** Ties a magic link to the browser that asked for it. */
+    linkCookie: process.env.NODE_ENV === "production" && publicUrl.protocol === "https:" ? "__Host-authscope-link" : "authscope-link",
     lifetimeSeconds: 15 * 60,
     /** A sensitive action needs a passkey check this recent. */
     stepUpSeconds: 2 * 60,
@@ -37,6 +39,16 @@ export const config = {
   pwnedPasswordsUrl: (process.env.PWNED_PASSWORDS_URL ?? "").replace(/\/$/, ""),
   /** The lab's mail catcher, where Keycloak's verification emails land. */
   mailUrl: process.env.MAIL_URL ?? "https://mail.authscope.localtest.me",
+  /**
+   * Where the lab sends its own email (codes, magic links, resets): Mailpit,
+   * which keeps everything and delivers nothing. Its API serves each run's inbox.
+   */
+  mail: {
+    smtpHost: process.env.SMTP_HOST ?? "127.0.0.1",
+    smtpPort: Number(process.env.SMTP_PORT ?? 1025),
+    apiUrl: (process.env.MAILPIT_API_URL ?? "http://127.0.0.1:8025").replace(/\/$/, ""),
+    from: "AuthScope lab <no-reply@authscope.test>",
+  },
   /** Look-alike origin the phishing toggle pretends the browser recorded. */
   phishingOrigin: `${publicUrl.protocol}//${publicUrl.hostname.replace(/^([^.]+)/, "$1-login")}${publicUrl.port ? `:${publicUrl.port}` : ""}`,
 };

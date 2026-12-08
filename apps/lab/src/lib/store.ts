@@ -505,3 +505,125 @@ export async function recordTicketFailure(ticketHash: string): Promise<number> {
 export async function deleteMfaTicket(ticketHash: string): Promise<void> {
   await sql`delete from mfa_tickets where ticket_hash = ${ticketHash}`;
 }
+
+// ---------- Codes and links sent by email ----------
+
+export interface EmailToken {
+  tokenHash: string;
+  runId: string;
+  username: string;
+  purpose: "code" | "link" | "reset";
+  browserHash?: string;
+  oneClick: boolean;
+  singleUse: boolean;
+  maxAttempts?: number;
+  attempts: number;
+  signOutAll: boolean;
+  usedAt?: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+function toEmailToken(r: Row): EmailToken {
+  return {
+    tokenHash: r.token_hash as string,
+    runId: r.run_id as string,
+    username: r.username as string,
+    purpose: r.purpose as EmailToken["purpose"],
+    browserHash: opt(r.browser_hash as string | null),
+    oneClick: r.one_click as boolean,
+    singleUse: r.single_use as boolean,
+    maxAttempts: opt(r.max_attempts as number | null),
+    attempts: r.attempts as number,
+    signOutAll: r.sign_out_all as boolean,
+    usedAt: ms(r.used_at),
+    createdAt: ms(r.created_at)!,
+    expiresAt: ms(r.expires_at)!,
+  };
+}
+
+export async function saveEmailToken(
+  t: Pick<EmailToken, "tokenHash" | "runId" | "username" | "purpose" | "browserHash" | "oneClick" | "singleUse" | "maxAttempts" | "signOutAll" | "expiresAt">,
+): Promise<void> {
+  await ready();
+  await sql`
+    insert into email_tokens (token_hash, run_id, username_key, purpose, browser_hash, one_click, single_use, max_attempts, sign_out_all, expires_at)
+    values (${t.tokenHash}, ${t.runId}, ${key(t.username)}, ${t.purpose}, ${t.browserHash ?? null}, ${t.oneClick}, ${t.singleUse},
+            ${t.maxAttempts ?? null}, ${t.signOutAll}, ${new Date(t.expiresAt)})`;
+}
+
+/** The token by its hash, used or not (so a second use can be reported as such), with its account's name. */
+export async function emailToken(tokenHash: string): Promise<EmailToken | undefined> {
+  await ready();
+  const [r] = await sql`
+    select t.*, a.username from email_tokens t join password_accounts a using (run_id, username_key)
+    where t.token_hash = ${tokenHash}`;
+  return r ? toEmailToken(r) : undefined;
+}
+
+/** The account's newest code that is still usable. */
+export async function activeEmailCode(runId: string, username: string): Promise<EmailToken | undefined> {
+  await ready();
+  const [r] = await sql`
+    select t.*, a.username from email_tokens t join password_accounts a using (run_id, username_key)
+    where t.run_id = ${runId} and t.username_key = ${key(username)} and t.purpose = 'code'
+      and t.used_at is null and t.expires_at > now()
+    order by t.created_at desc limit 1`;
+  return r ? toEmailToken(r) : undefined;
+}
+
+export async function emailTokensSince(runId: string, username: string, purpose: EmailToken["purpose"], since: number): Promise<number> {
+  const [r] = await sql`
+    select count(*)::int as n from email_tokens
+    where run_id = ${runId} and username_key = ${key(username)} and purpose = ${purpose} and created_at > ${new Date(since)}`;
+  return r!.n as number;
+}
+
+/** Counts a wrong try against a code; at the limit, the code is spent. Returns the tries so far. */
+export async function recordCodeAttempt(tokenHash: string): Promise<number> {
+  const [r] = await sql`
+    update email_tokens set attempts = attempts + 1,
+      used_at = case when max_attempts is not null and attempts + 1 >= max_attempts then now() else used_at end
+    where token_hash = ${tokenHash} returning attempts`;
+  return (r?.attempts as number | undefined) ?? 0;
+}
+
+/**
+ * Uses a token. Single-use tokens are marked in the same statement that checks
+ * them, so two requests racing with one link can't both win.
+ */
+export async function spendEmailToken(tokenHash: string): Promise<boolean> {
+  const rows = await sql`
+    update email_tokens set used_at = coalesce(used_at, now())
+    where token_hash = ${tokenHash} and expires_at > now() and (used_at is null or not single_use)
+    returning 1`;
+  return rows.length === 1;
+}
+
+/** Cancels the account's other tokens of this kind: a new reset link, or a finished reset, voids the old ones. */
+export async function cancelEmailTokens(runId: string, username: string, purpose: EmailToken["purpose"], except?: string): Promise<number> {
+  const rows = await sql`
+    update email_tokens set used_at = now()
+    where run_id = ${runId} and username_key = ${key(username)} and purpose = ${purpose} and used_at is null
+      and single_use and token_hash <> ${except ?? ""}
+    returning 1`;
+  return rows.length;
+}
+
+/** A new password: the old one stops working, and so do the failure counts. */
+export async function setPassword(runId: string, username: string, secret: string): Promise<void> {
+  await sql`
+    update password_accounts set secret = ${secret}, failed_count = 0, locked_until = null
+    where run_id = ${runId} and username_key = ${key(username)}`;
+}
+
+/** Ends every session of this account except one; returns how many ended. */
+export async function endAccountSessions(account: string, exceptIdHash?: string): Promise<number> {
+  const rows = await sql`delete from sessions where account = ${account} and id_hash <> ${exceptIdHash ?? ""} returning 1`;
+  return rows.length;
+}
+
+export async function countAccountSessions(account: string): Promise<number> {
+  const [r] = await sql`select count(*)::int as n from sessions where account = ${account} and expires_at > now()`;
+  return r!.n as number;
+}

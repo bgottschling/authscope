@@ -18,6 +18,13 @@ oidc:
 # Where Keycloak's verification emails can be read (gitops/platform/mail).
 mailUrl: https://mail.authscope.localtest.me
 
+# Where the lab sends its own email (codes, magic links, resets): the same
+# Mailpit, by its in-cluster names. Its API serves each run's inbox.
+mail:
+  smtpHost: mailpit.mail.svc.cluster.local
+  smtpPort: 1025
+  apiUrl: http://mailpit.mail.svc.cluster.local:8025
+
 # Breach check at sign-up in the passwords lab. Empty: the lab's own leak list
 # only. https://api.pwnedpasswords.com also checks the real Pwned Passwords
 # corpus; only five hex characters of each password's SHA-1 leave the cluster.

@@ -68,7 +68,7 @@ const sha256Hex = (s: string) => createHash("sha256").update(s).digest("hex");
 /** NFKC first, so the same password typed on another keyboard still matches (NIST asks for it). */
 const normalize = (s: string) => s.normalize("NFKC");
 
-async function toStored(scheme: Storage, password: string): Promise<string> {
+export async function toStored(scheme: Storage, password: string): Promise<string> {
   const p = normalize(password);
   if (scheme === "plain") return p;
   if (scheme === "sha256") return sha256Hex(p);
@@ -630,7 +630,7 @@ async function stoppedBySecondFactor(runId: string, usernames: string[]): Promis
   return out;
 }
 
-async function ensureDirectory(runId: string): Promise<string[]> {
+export async function ensureDirectory(runId: string): Promise<string[]> {
   const existing = new Set((await passwordAccountsInRun(runId, 200)).map((a) => a.username.toLowerCase()));
   const added: string[] = [];
   for (const c of COLLEAGUES) {
@@ -784,9 +784,9 @@ export function passwordSpray(runId: string) {
 }
 
 /** Usernames attackers try first. */
-const PROBES = ["admin", "root", "support", "test", "alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "oscar", "zoe"];
+export const PROBES = ["admin", "root", "support", "test", "alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "oscar", "zoe"];
 
-const median = (xs: number[]) => {
+export const median = (xs: number[]) => {
   if (xs.length === 0) return 0;
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)]!;

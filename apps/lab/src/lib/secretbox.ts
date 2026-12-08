@@ -3,7 +3,7 @@
 // outside the database. The additional data ties each ciphertext to its row,
 // so a ciphertext copied onto another account doesn't decrypt.
 
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { config } from "./config";
 
 let cached: Buffer | undefined;
@@ -29,4 +29,17 @@ export function open(sealed: string, aad: string): string {
   d.setAAD(Buffer.from(aad));
   d.setAuthTag(raw.subarray(raw.length - 16));
   return Buffer.concat([d.update(raw.subarray(0, raw.length - 16)), d.final()]).toString("utf8");
+}
+
+let macKey: Buffer | undefined;
+
+/**
+ * A keyed hash for what's emailed: codes, link and reset tokens. A 6-digit
+ * code has a million values, so a plain SHA-256 of it would fall to anyone
+ * with the table; under a key kept outside the database it doesn't.
+ */
+export function mac(value: string): string {
+  if (!config.appSecret) throw new Error("SESSION_SECRET is not set: nothing to derive the token key from");
+  macKey ??= Buffer.from(hkdfSync("sha256", config.appSecret, "authscope", "email tokens v1", 32));
+  return createHmac("sha256", macKey).update(value).digest("base64url");
 }

@@ -41,6 +41,12 @@ spec:
               value: {{ .Values.mailUrl | quote }}
             - name: PWNED_PASSWORDS_URL
               value: {{ .Values.pwnedPasswordsUrl | quote }}
+            - name: SMTP_HOST
+              value: {{ .Values.mail.smtpHost | quote }}
+            - name: SMTP_PORT
+              value: {{ .Values.mail.smtpPort | quote }}
+            - name: MAILPIT_API_URL
+              value: {{ .Values.mail.apiUrl | quote }}
             - name: OIDC_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: OIDC_CLIENT_SECRET } }
             - name: SESSION_SECRET
