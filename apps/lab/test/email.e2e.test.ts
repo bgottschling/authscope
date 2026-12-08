@@ -159,6 +159,10 @@ suite("Magic links", () => {
     const me = new Client(run);
     expect((await me.call("/api/email/link", { runId: run, email: "linker" })).status).toBe(202);
     expect([...me.jar.keys()].some((k) => k.endsWith("authscope-link"))).toBe(true);
+    // An unknown address gets the same answer and the same cookie.
+    const ghost = new Client(run);
+    expect((await ghost.call("/api/email/link", { runId: run, email: "nobody-here" })).status).toBe(202);
+    expect([...ghost.jar.keys()].some((k) => k.endsWith("authscope-link"))).toBe(true);
     const { match } = await mail(run, "linker", LINK);
     const page = await me.open(match[0]);
     expect(page.status).toBe(200);

@@ -122,43 +122,49 @@ export function sendSignInCode(runId: string, who: unknown, s: CodeSettings, opt
       throw new FlowError(429, "Too many codes for this account this hour. Try again later.", { "Retry-After": "3600" });
     }
 
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    const tokenHash = codeHash(runId, r.account.username, code);
-    await saveEmailToken({
-      tokenHash,
-      runId,
-      username: r.account.username,
-      purpose: "code",
-      oneClick: false,
-      singleUse: true,
-      maxAttempts: s.limited ? email.EMAIL_CODE_LIMITS.triesPerCode : undefined,
-      signOutAll: true,
-      expiresAt: Date.now() + CODE_MINUTES * 60_000,
-    });
-    emit({
-      runId,
-      from: "app",
-      to: "database",
-      kind: "request",
-      label: "INSERT INTO email_tokens (a sign-in code)",
-      status: "pass",
-      payload: {
-        stored: tokenHash,
-        why: "HMAC-SHA256 under a key outside the database: six digits are only a million values, so a plain hash would give the code away",
-        expires: `${CODE_MINUTES} minutes`,
-        wrongTries: s.limited ? `${email.EMAIL_CODE_LIMITS.triesPerCode}, then the code is spent` : "unlimited",
-      },
-    });
-    await deliver(
-      runId,
-      {
-        to: r.to,
-        subject: "Your AuthScope lab sign-in code",
-        text: `Your sign-in code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes. If you didn't ask for it, someone typed your address; you can ignore this email.\n\n(The lab sent this to its own mail catcher. Nothing left the machine.)`,
-        what: "the sign-in code",
-      },
-      s.leaky || !!opts.now,
-    );
+    // The token and the email. A leaky server does this before answering; a
+    // careful one answers first, so a real account answers as fast as a made-up one.
+    const work = async () => {
+      const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      const tokenHash = codeHash(runId, r.account.username, code);
+      await saveEmailToken({
+        tokenHash,
+        runId,
+        username: r.account.username,
+        purpose: "code",
+        oneClick: false,
+        singleUse: true,
+        maxAttempts: s.limited ? email.EMAIL_CODE_LIMITS.triesPerCode : undefined,
+        signOutAll: true,
+        expiresAt: Date.now() + CODE_MINUTES * 60_000,
+      });
+      emit({
+        runId,
+        from: "app",
+        to: "database",
+        kind: "request",
+        label: "INSERT INTO email_tokens (a sign-in code)",
+        status: "pass",
+        payload: {
+          stored: tokenHash,
+          why: "HMAC-SHA256 under a key outside the database: six digits are only a million values, so a plain hash would give the code away",
+          expires: `${CODE_MINUTES} minutes`,
+          wrongTries: s.limited ? `${email.EMAIL_CODE_LIMITS.triesPerCode}, then the code is spent` : "unlimited",
+        },
+      });
+      await deliver(
+        runId,
+        {
+          to: r.to,
+          subject: "Your AuthScope lab sign-in code",
+          text: `Your sign-in code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes. If you didn't ask for it, someone typed your address; you can ignore this email.\n\n(The lab sent this to its own mail catcher. Nothing left the machine.)`,
+          what: "the sign-in code",
+        },
+        true,
+      );
+    };
+    if (s.leaky || opts.now) await work();
+    else void work().catch((e) => console.error(JSON.stringify({ level: "error", msg: "email failed", error: (e as Error).message })));
     emit({
       runId,
       from: "app",
@@ -364,48 +370,55 @@ export function sendMagicLink(runId: string, who: unknown, s: LinkSettings, opts
       label: "POST /api/email/link",
       payload: { email: String(who ?? ""), serverSettings: { opens: s.oneClick ? "signs in on GET" : "a page with a button", binding: s.bind ? "this browser only" : "any browser" } },
     });
+    // Every request gets the binding cookie, account or not: a Set-Cookie only
+    // for real accounts would say which ones exist.
+    const nonce = s.bind ? randomId(16) : undefined;
     const r = await recipient(runId, who, "Sending a link", s.leaky);
-    if (!r) return { sent: true };
+    if (!r) return { sent: true, nonce };
 
     const token = randomId(32);
-    const nonce = s.bind ? randomId(16) : undefined;
     const tokenHash = mac(`link/${token}`);
-    await saveEmailToken({
-      tokenHash,
-      runId,
-      username: r.account.username,
-      purpose: "link",
-      browserHash: nonce ? mac(`bind/${nonce}`) : undefined,
-      oneClick: s.oneClick,
-      singleUse: true,
-      signOutAll: true,
-      expiresAt: Date.now() + LINK_MINUTES * 60_000,
-    });
-    emit({
-      runId,
-      from: "app",
-      to: "database",
-      kind: "request",
-      label: "INSERT INTO email_tokens (a sign-in link)",
-      status: "pass",
-      checks: [email.checkLinkOnGet(s.oneClick), email.checkLinkBinding(s.bind)],
-      payload: {
-        stored: tokenHash,
-        token: `${masked(token)}: 256 random bits, only its HMAC stored`,
-        browserBinding: nonce ? `Set-Cookie: ${config.session.linkCookie} (HttpOnly); its HMAC is stored with the link` : "none",
-        expires: `${LINK_MINUTES} minutes, single use`,
-      },
-    });
-    await deliver(
-      runId,
-      {
-        to: r.to,
-        subject: "Sign in to AuthScope lab",
-        text: `Sign in as ${r.account.username}:\n\n${linkUrl(token)}\n\nThe link works once, for ${LINK_MINUTES} minutes, ${s.bind ? "in the browser where you asked for it" : "in any browser"}. If you didn't ask for it, ignore this email.\n\n(The lab sent this to its own mail catcher. Nothing left the machine.)`,
-        what: "a sign-in link",
-      },
-      s.leaky || !!opts.now,
-    );
+    // Queued after the answer unless the server is leaky, as for codes.
+    const work = async () => {
+      await saveEmailToken({
+        tokenHash,
+        runId,
+        username: r.account.username,
+        purpose: "link",
+        browserHash: nonce ? mac(`bind/${nonce}`) : undefined,
+        oneClick: s.oneClick,
+        singleUse: true,
+        signOutAll: true,
+        expiresAt: Date.now() + LINK_MINUTES * 60_000,
+      });
+      emit({
+        runId,
+        from: "app",
+        to: "database",
+        kind: "request",
+        label: "INSERT INTO email_tokens (a sign-in link)",
+        status: "pass",
+        checks: [email.checkLinkOnGet(s.oneClick), email.checkLinkBinding(s.bind)],
+        payload: {
+          stored: tokenHash,
+          token: `${masked(token)}: 256 random bits, only its HMAC stored`,
+          browserBinding: nonce ? `Set-Cookie: ${config.session.linkCookie} (HttpOnly); its HMAC is stored with the link` : "none",
+          expires: `${LINK_MINUTES} minutes, single use`,
+        },
+      });
+      await deliver(
+        runId,
+        {
+          to: r.to,
+          subject: "Sign in to AuthScope lab",
+          text: `Sign in as ${r.account.username}:\n\n${linkUrl(token)}\n\nThe link works once, for ${LINK_MINUTES} minutes, ${s.bind ? "in the browser where you asked for it" : "in any browser"}. If you didn't ask for it, ignore this email.\n\n(The lab sent this to its own mail catcher. Nothing left the machine.)`,
+          what: "a sign-in link",
+        },
+        true,
+      );
+    };
+    if (s.leaky || opts.now) await work();
+    else void work().catch((e) => console.error(JSON.stringify({ level: "error", msg: "email failed", error: (e as Error).message })));
     emit({
       runId,
       from: "app",

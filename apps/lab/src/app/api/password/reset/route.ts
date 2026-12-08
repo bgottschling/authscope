@@ -11,7 +11,8 @@ export const POST = post(async (req) => {
   if (!validRunId(b.runId)) return problem(400, "runId is required");
   await sweep();
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? undefined;
-  const proto = req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol.replace(":", "");
+  // The host is the attacker's to choose when linkFromHost is on; the scheme is kept to http or https.
+  const proto = (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol.replace(":", "")) === "http" ? "http" : "https";
   const r = await requestReset(
     b.runId,
     b.email,
