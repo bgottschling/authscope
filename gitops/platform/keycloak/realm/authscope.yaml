@@ -66,6 +66,53 @@ clients:
       pkce.code.challenge.method: S256
       post.logout.redirect.uris: https://authscope.localtest.me/*##http://localhost:3000/*
 
+  # SAML 2.0: the lab as a service provider. The client ID is the SP's entity
+  # ID; Keycloak signs the assertion (not the whole response) with the realm's
+  # RSA key, which the lab reads from the realm's SAML metadata. NameID is the
+  # username. IdP-initiated sign-in starts at
+  # /realms/authscope/protocol/saml/clients/<idp_initiated_sso_url_name>.
+  - clientId: https://authscope.localtest.me/api/saml/metadata
+    name: AuthScope lab (SAML)
+    protocol: saml
+    enabled: true
+    frontchannelLogout: false
+    redirectUris:
+      - https://authscope.localtest.me/api/saml/acs
+    attributes:
+      saml.assertion.signature: "true"
+      saml.server.signature: "false"
+      saml.client.signature: "false"
+      saml.encrypt: "false"
+      saml.force.post.binding: "true"
+      saml.authnstatement: "true"
+      saml.signature.algorithm: RSA_SHA256
+      saml_signature_canonicalization_method: http://www.w3.org/2001/10/xml-exc-c14n#
+      saml_name_id_format: username
+      saml_force_name_id_format: "true"
+      saml_assertion_consumer_url_post: https://authscope.localtest.me/api/saml/acs
+      saml_idp_initiated_sso_url_name: authscope-lab
+  # The same, for the lab in dev mode on http://localhost:3000.
+  - clientId: http://localhost:3000/api/saml/metadata
+    name: AuthScope lab (SAML, local dev)
+    protocol: saml
+    enabled: true
+    frontchannelLogout: false
+    redirectUris:
+      - http://localhost:3000/api/saml/acs
+    attributes:
+      saml.assertion.signature: "true"
+      saml.server.signature: "false"
+      saml.client.signature: "false"
+      saml.encrypt: "false"
+      saml.force.post.binding: "true"
+      saml.authnstatement: "true"
+      saml.signature.algorithm: RSA_SHA256
+      saml_signature_canonicalization_method: http://www.w3.org/2001/10/xml-exc-c14n#
+      saml_name_id_format: username
+      saml_force_name_id_format: "true"
+      saml_assertion_consumer_url_post: http://localhost:3000/api/saml/acs
+      saml_idp_initiated_sso_url_name: authscope-lab-dev
+
 users:
   - username: demo
     email: demo@authscope.localtest.me

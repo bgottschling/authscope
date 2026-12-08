@@ -53,9 +53,9 @@ attacks that work against it and the checks that stop them.
 - [x] Account enumeration through sign-in messages, timing and 429s, and sign-up's "taken" (PW-05)
 
 **SAML 2.0**
-- [ ] SAML in the shared engine: decode, verify signatures, check conditions
-- [ ] Keycloak as the SAML IdP; the lab as the service provider, SP- and IdP-initiated
-- [ ] Attacks: signature wrapping (XSW), an unsigned assertion, comment injection in NameID, replay, wrong audience or recipient, an expired assertion, XXE
+- [x] SAML in the shared engine: both bindings, parsing, XML signature verification (xmldsigjs), and an SP's checks in order, each switchable, each tied to a rule ID (SAML-01 to SAML-08), tested against signed messages
+- [x] The lab as the service provider, with SP- and IdP-initiated sign-in, through Keycloak (its key from the realm's SAML metadata) or the lab's mock IdP (no password, so the attacks need none)
+- [x] Attacks on real signed responses: an unsigned assertion (SAML-01), signature wrapping (SAML-02), a comment in NameID (SAML-03), replay (SAML-04), another app's assertion (SAML-05), an expired copy (SAML-06), the attacker's own signing key (SAML-07), unsolicited responses (SAML-08), and a DOCTYPE with an external entity, always refused before parsing
 
 ## Reliability
 - [ ] A deliberate break, caught by the alerts, with a postmortem

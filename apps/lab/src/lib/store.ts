@@ -35,7 +35,7 @@ export interface Session {
   /** SHA-256 of the cookie value: the cookie itself is never stored. */
   idHash: string;
   userId?: string;
-  method: "passkey" | "oidc" | "password" | "password+totp" | "password+sms" | "email-code" | "magic-link";
+  method: "passkey" | "oidc" | "password" | "password+totp" | "password+sms" | "email-code" | "magic-link" | "saml";
   subject: string;
   /** The lab account (run_id/username_key) for password-family sessions. */
   account?: string;
@@ -690,4 +690,51 @@ export async function smsMessages(runId: string, username: string, holder: SmsFa
     where run_id = ${runId} and username_key = ${key(username)} and delivered_to = ${holder}
     order by created_at desc limit ${limit}`;
   return rows.map((r) => ({ id: String(r.id), body: r.body as string, at: ms(r.created_at)! }));
+}
+
+// ---------- SAML ----------
+
+export async function saveSamlRequest(r: { id: string; runId: string; idp: "mock" | "keycloak"; expiresAt: number }): Promise<void> {
+  await ready();
+  await sql`insert into saml_requests (id, run_id, idp, expires_at) values (${r.id}, ${r.runId}, ${r.idp}, ${new Date(r.expiresAt)})`;
+}
+
+/** The pending request this ID names, if any; it stays pending until answered. */
+export async function samlRequest(id: string): Promise<{ id: string; runId: string; idp: "mock" | "keycloak" } | undefined> {
+  await ready();
+  const [r] = await sql`select id, run_id, idp from saml_requests where id = ${id} and expires_at > now()`;
+  return r ? { id: r.id as string, runId: r.run_id as string, idp: r.idp as "mock" | "keycloak" } : undefined;
+}
+
+/** Marks a request answered: deleting it is what makes a second answer fail. */
+export async function answerSamlRequest(id: string): Promise<boolean> {
+  const rows = await sql`delete from saml_requests where id = ${id} returning id`;
+  return rows.length === 1;
+}
+
+export async function saveSamlSettings(runId: string, settings: object): Promise<void> {
+  await ready();
+  await sql`
+    insert into saml_runs (run_id, settings) values (${runId}, ${JSON.stringify(settings)}::jsonb)
+    on conflict (run_id) do update set settings = excluded.settings, updated_at = now()`;
+}
+
+export async function samlRun(runId: string): Promise<{ settings?: Record<string, boolean>; lastResponse?: string }> {
+  await ready();
+  const [r] = await sql`select settings, last_response from saml_runs where run_id = ${runId}`;
+  return r ? { settings: json<Record<string, boolean>>(r.settings), lastResponse: opt(r.last_response as string | null) } : {};
+}
+
+export async function saveLastSamlResponse(runId: string, xml: string, settings: object): Promise<void> {
+  await sql`
+    insert into saml_runs (run_id, settings, last_response) values (${runId}, ${JSON.stringify(settings)}::jsonb, ${xml})
+    on conflict (run_id) do update set last_response = excluded.last_response, updated_at = now()`;
+}
+
+/** Records an assertion ID until it expires; true if it was already there. */
+export async function seenAssertion(id: string, expiresAt: number): Promise<boolean> {
+  const rows = await sql`
+    insert into saml_seen (assertion_id, expires_at) values (${id}, ${new Date(expiresAt)})
+    on conflict (assertion_id) do nothing returning assertion_id`;
+  return rows.length === 0;
 }

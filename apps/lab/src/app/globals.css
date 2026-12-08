@@ -17,6 +17,7 @@
   --lane-mail: #fdf3e7;
   --lane-carrier: #eaf4fb;
   --lane-idp: #fff4e0;
+  --lane-labidp: #fdf0e6;
   --lane-verifier: #e8f7f9;
   --lane-attacker: #ffe8ee;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
@@ -43,6 +44,7 @@
     --lane-mail: #352a1d;
     --lane-carrier: #1b2c38;
     --lane-idp: #3a2e17;
+    --lane-labidp: #3a2619;
     --lane-verifier: #173238;
     --lane-attacker: #3d1a26;
   }
@@ -113,6 +115,7 @@ main { background: var(--bg); }
 .lane-head.mail { fill: var(--lane-mail); }
 .lane-head.carrier { fill: var(--lane-carrier); }
 .lane-head.idp { fill: var(--lane-idp); }
+.lane-head.labidp { fill: var(--lane-labidp); }
 .lane-head.verifier { fill: var(--lane-verifier); }
 .lane-head.attacker { fill: var(--lane-attacker); }
 .lane-label { font-size: 12.5px; font-weight: 600; fill: var(--ink); }

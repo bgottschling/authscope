@@ -43,7 +43,7 @@ export function markFailed(reason: string) {
  * "rejected" is the user's mistake (a wrong password), not the service's: the
  * success-rate SLO leaves it out.
  */
-export function recordSignIn(method: "passkey" | "oidc" | "password" | "totp" | "email" | "sms", outcome: "success" | "failure" | "rejected", seconds?: number, attack?: string) {
+export function recordSignIn(method: "passkey" | "oidc" | "password" | "totp" | "email" | "sms" | "saml", outcome: "success" | "failure" | "rejected", seconds?: number, attack?: string) {
   const attrs = { method, outcome, attack: attack ?? "none" };
   attempts.add(1, attrs);
   if (seconds !== undefined && outcome === "success") duration.record(seconds, { method });

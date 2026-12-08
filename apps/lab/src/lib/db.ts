@@ -257,6 +257,37 @@ const MIGRATIONS: { id: string; sql: string }[] = [
         check (method in ('passkey', 'oidc', 'password', 'password+totp', 'password+sms', 'email-code', 'magic-link'));
     `,
   },
+  {
+    // SAML: the lab as a service provider. Requests it sent (for InResponseTo),
+    // each run's SP settings and last response (the attacks start from it),
+    // and the replay cache of assertion IDs.
+    id: "0007_saml",
+    sql: `
+      create table saml_requests (
+        id         text primary key,          -- the AuthnRequest ID
+        run_id     text not null,
+        idp        text not null check (idp in ('mock', 'keycloak')),
+        created_at timestamptz not null default now(),
+        expires_at timestamptz not null
+      );
+
+      create table saml_runs (
+        run_id        text primary key,
+        settings      jsonb not null,
+        last_response text,
+        updated_at    timestamptz not null default now()
+      );
+
+      create table saml_seen (
+        assertion_id text primary key,
+        expires_at   timestamptz not null
+      );
+
+      alter table sessions drop constraint sessions_method_check;
+      alter table sessions add constraint sessions_method_check
+        check (method in ('passkey', 'oidc', 'password', 'password+totp', 'password+sms', 'email-code', 'magic-link', 'saml'));
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */
@@ -312,6 +343,9 @@ export async function sweep(now = Date.now()) {
   await sql`delete from mfa_tickets where expires_at < now()`;
   await sql`delete from email_tokens where expires_at < now() - interval '1 day'`;
   await sql`delete from sms_messages where created_at < now() - interval '1 day'`;
+  await sql`delete from saml_requests where expires_at < now()`;
+  await sql`delete from saml_seen where expires_at < now()`;
+  await sql`delete from saml_runs where updated_at < now() - interval '1 day'`;
 }
 
 /** For the readiness probe: the database answers and the schema is current. */

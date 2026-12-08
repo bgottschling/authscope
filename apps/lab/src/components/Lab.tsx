@@ -7,6 +7,7 @@ import { Inspector } from "./Inspector";
 import { SequenceDiagram } from "./SequenceDiagram";
 import { Toggle } from "./Toggle";
 import { EmailSection } from "./Email";
+import { SamlSection } from "./Saml";
 import { SmsSection } from "./Sms";
 import { TotpSection } from "./Totp";
 
@@ -167,6 +168,8 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     }
   };
 
+  const notify = useCallback((tone: "ok" | "error", text: string) => setMessage({ tone, text }), []);
+
   const attackOf = (flow: string) => attacks[flow] ?? "";
   const setAttack = (flow: string, a: Attack) => setAttacks((p) => ({ ...p, [flow]: a }));
 
@@ -288,7 +291,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       <header className="topbar">
         <div>
           <h1>AuthScope</h1>
-          <p>Real passkey, OIDC, password, authenticator-code, SMS and email sign-ins, drawn step by step.</p>
+          <p>Real passkey, OIDC, SAML, password, authenticator-code, SMS and email sign-ins, drawn step by step.</p>
         </div>
         <div className="session-chip" data-signed-in={session.signedIn}>
           {session.signedIn ? (
@@ -434,6 +437,8 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
           />
 
           <EmailSection runId={runId} username={pw.username} busy={busy} disabled={disabled} run={run} api={api} local={local} />
+
+          <SamlSection runId={runId} disabled={disabled} busy={busy} run={run} api={api} notify={notify} refreshSession={refreshSession} />
 
           <section className="flow">
             <h2>Phishing relay (illustrated)</h2>

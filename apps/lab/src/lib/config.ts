@@ -2,6 +2,7 @@
 // http://localhost:3000 with no cluster (localhost counts as a secure context).
 
 const publicUrl = new URL(process.env.PUBLIC_URL ?? "http://localhost:3000");
+const oidcIssuer = process.env.OIDC_ISSUER ?? "https://idp.authscope.localtest.me/realms/authscope";
 
 export const config = {
   publicUrl: publicUrl.origin,
@@ -9,7 +10,7 @@ export const config = {
   rpId: process.env.RP_ID ?? publicUrl.hostname,
   rpName: "AuthScope lab",
   oidc: {
-    issuer: process.env.OIDC_ISSUER ?? "https://idp.authscope.localtest.me/realms/authscope",
+    issuer: oidcIssuer,
     clientId: process.env.OIDC_CLIENT_ID ?? "authscope-lab",
     clientSecret: process.env.OIDC_CLIENT_SECRET ?? "",
     redirectUri: `${publicUrl.origin}/api/oidc/callback`,
@@ -48,6 +49,23 @@ export const config = {
     smtpPort: Number(process.env.SMTP_PORT ?? 1025),
     apiUrl: (process.env.MAILPIT_API_URL ?? "http://127.0.0.1:8025").replace(/\/$/, ""),
     from: "AuthScope lab <no-reply@authscope.test>",
+  },
+  /**
+   * SAML: the lab is a service provider. Keycloak's realm is one IdP (its
+   * metadata gives its key); the lab's own mock IdP, which signs with a key
+   * made at start-up and asks for no password, is the other.
+   */
+  saml: {
+    spEntityId: `${publicUrl.origin}/api/saml/metadata`,
+    acsUrl: `${publicUrl.origin}/api/saml/acs`,
+    keycloak: {
+      metadataUrl: process.env.SAML_IDP_METADATA_URL ?? `${oidcIssuer}/protocol/saml/descriptor`,
+      /** Keycloak's IdP-initiated sign-in for the lab's client. */
+      idpInitiatedUrl: `${oidcIssuer}/protocol/saml/clients/${publicUrl.hostname === "localhost" ? "authscope-lab-dev" : "authscope-lab"}`,
+    },
+    mock: { entityId: `${publicUrl.origin}/api/saml/mock-idp`, ssoUrl: `${publicUrl.origin}/api/saml/mock-idp/sso` },
+    /** Another app that trusts the same IdP, for the audience attack. Reserved example names. */
+    otherSp: { entityId: "https://other-app.example/saml", acsUrl: "https://other-app.example/saml/acs" },
   },
   /** Look-alike origin the phishing toggle pretends the browser recorded. */
   phishingOrigin: `${publicUrl.protocol}//${publicUrl.hostname.replace(/^([^.]+)/, "$1-login")}${publicUrl.port ? `:${publicUrl.port}` : ""}`,
