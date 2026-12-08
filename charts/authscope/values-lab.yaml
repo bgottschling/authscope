@@ -1,3 +1,3 @@
 # Updated by CI after each build on main; Argo CD rolls out the new tag.
 image:
-  tag: sha-60bb044
+  tag: sha-56b2f4e
