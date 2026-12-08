@@ -69,3 +69,36 @@ export function formatLongDuration(seconds: number): string {
   const years = days / 365.25;
   return years < 1e6 ? `${Math.round(years).toLocaleString("en-US")} years` : `${(years / 1e6).toPrecision(2)} million years`;
 }
+
+/** What password spraying tries: a few seasonal passwords, against every account. */
+export const SPRAY_PASSWORDS: readonly string[] = ["Winter2026!", "Welcome2026!", "Password2026!"];
+
+/**
+ * Spraying stays under every per-account limit: a few tries per account,
+ * many accounts. Only a view across accounts sees it: many failures, many
+ * accounts, the same few passwords.
+ */
+export function checkSprayDetection(attempts: readonly { account: string; ok: boolean }[], p: ThrottlePolicy = DEFAULT_THROTTLE): Check[] {
+  const perAccount = new Map<string, number>();
+  for (const a of attempts) perAccount.set(a.account, (perAccount.get(a.account) ?? 0) + 1);
+  const most = Math.max(0, ...perAccount.values());
+  const failures = attempts.filter((a) => !a.ok).length;
+  const spray = perAccount.size >= 5 && most < p.freeAttempts;
+  return [
+    {
+      id: "throttle",
+      label: "Per-account throttling stops it",
+      status: most >= p.freeAttempts ? "pass" : "fail",
+      detail: `at most ${most} tries per account, under the ${p.freeAttempts} free ones: the limit never fires`,
+      ruleId: most >= p.freeAttempts ? undefined : "PW-07",
+    },
+    {
+      id: "spray-detected",
+      label: "Seen across accounts",
+      status: spray ? "pass" : "info",
+      detail: spray
+        ? `${failures} failures over ${perAccount.size} accounts with the same few passwords: a cross-account rule can alert, challenge or block the source`
+        : "no spray pattern",
+    },
+  ];
+}

@@ -39,6 +39,8 @@ spec:
               value: {{ .Values.oidc.clientId | quote }}
             - name: MAIL_URL
               value: {{ .Values.mailUrl | quote }}
+            - name: PWNED_PASSWORDS_URL
+              value: {{ .Values.pwnedPasswordsUrl | quote }}
             - name: OIDC_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: OIDC_CLIENT_SECRET } }
             - name: SESSION_SECRET

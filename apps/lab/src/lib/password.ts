@@ -9,6 +9,7 @@
 import { argon2, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Check } from "@authscope/engine";
 import * as pw from "@authscope/engine/password";
+import { config } from "./config";
 import { emit } from "./events";
 import { FlowError } from "./passkey";
 import { describeSession } from "./session";
@@ -76,6 +77,31 @@ async function matches(scheme: Storage, secret: string, password: string): Promi
 let dummy: Promise<string> | undefined;
 const dummySecret = () => (dummy ??= toStored("argon2id", randomBytes(24).toString("base64")));
 
+/**
+ * Breach check, k-anonymity style: the lab's own leak list first, then the
+ * Pwned Passwords range API when one is configured. A service that doesn't
+ * answer fails open: the password is accepted, and the check says so.
+ */
+async function breachCheck(password: string): Promise<{ result: pw.BreachResult; prefix: string; suffix: string; lines?: number; remote: boolean }> {
+  const { prefix, suffix } = await pw.rangeQuery(normalize(password));
+  const local = await pw.localRange(prefix);
+  const localCount = pw.countInRange(local, suffix);
+  if (localCount > 0 || !config.pwnedPasswordsUrl) {
+    return { result: { count: localCount, source: "the lab's leak list", checked: true }, prefix, suffix, lines: local ? local.split("\n").length : 0, remote: false };
+  }
+  try {
+    const r = await fetch(`${config.pwnedPasswordsUrl}/range/${prefix}`, {
+      headers: { "Add-Padding": "true", "User-Agent": "authscope-lab" },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const body = await r.text();
+    return { result: { count: pw.countInRange(body, suffix), source: "Pwned Passwords", checked: true }, prefix, suffix, lines: body.split("\n").length, remote: true };
+  } catch {
+    return { result: { count: 0, source: "Pwned Passwords", checked: false }, prefix, suffix, remote: true };
+  }
+}
+
 const masked = (password: string) => `${"•".repeat(Math.min(pw.passwordLength(password), 12))} (${pw.passwordLength(password)} characters)`;
 const statusOf = (checks: Check[]) => (checks.some((c) => c.status === "fail") ? "fail" : checks.some((c) => c.status === "warn") ? "warn" : "pass");
 
@@ -114,20 +140,46 @@ export function registerPassword(i: RegisterInput) {
     });
 
     const checks = pw.checkPasswordPolicy(i.password, { username: i.username });
-    const refused = checks.find((c) => c.status === "fail");
+    const policyFailure = checks.find((c) => c.status === "fail");
     emit({
       runId: i.runId,
       from: "app",
       to: "app",
       kind: "note",
       label: "Checks the password against the policy",
-      status: refused ? (i.enforcePolicy ? "fail" : "warn") : "pass",
+      status: policyFailure ? (i.enforcePolicy ? "fail" : "warn") : "pass",
       checks,
-      payload: refused && !i.enforcePolicy ? { policy: "off: accepted anyway, so the attacks have something to find" } : undefined,
+      payload: policyFailure && !i.enforcePolicy ? { policy: "off: accepted anyway, so the attacks have something to find" } : undefined,
     });
+
+    const breach = await breachCheck(i.password);
+    const breachCheckResult = pw.checkBreach(breach.result);
+    emit({
+      runId: i.runId,
+      from: "app",
+      to: "app",
+      kind: "note",
+      label: breach.remote ? "Checks Pwned Passwords, sending only 5 characters of a hash" : "Checks known breaches, k-anonymity style",
+      status: breachCheckResult.status === "fail" ? (i.enforcePolicy ? "fail" : "warn") : breachCheckResult.status === "warn" ? "warn" : "pass",
+      checks: [breachCheckResult],
+      payload: {
+        sha1: `${breach.prefix}${breach.suffix.slice(0, 6)}… (computed in the app)`,
+        sent: breach.remote
+          ? `GET /range/${breach.prefix}: the first 5 hex characters, nothing else`
+          : `nothing: the lab answers GET /range/${breach.prefix} from its own leak list (set pwnedPasswordsUrl to ask the real service)`,
+        answer:
+          breach.lines === undefined
+            ? "no answer"
+            : `${breach.lines} hash ${breach.lines === 1 ? "suffix" : "suffixes"} starting with ${breach.prefix}; the app looks for its own among them`,
+        source: breach.result.source,
+        why: "k-anonymity: hundreds of passwords share any 5-character prefix, so the service can't tell which one you have.",
+      },
+    });
+
+    const refused = policyFailure ?? (breachCheckResult.status === "fail" ? breachCheckResult : undefined);
     if (refused && i.enforcePolicy) {
       emit({ runId: i.runId, from: "app", to: "browser", kind: "response", label: "422: password refused", status: "fail", payload: { reason: refused.detail } });
-      throw new FlowError(422, `Password refused: ${refused.label.toLowerCase()} (${refused.detail}).`);
+      throw new FlowError(422, `Password refused (${refused.ruleId}): ${refused.detail}.`);
     }
 
     const started = performance.now();
@@ -183,8 +235,12 @@ type Attempt =
   | { result: "unknown"; ms: number }
   | { result: "throttled"; account: PasswordAccount; retryAfter: number };
 
-/** One sign-in attempt, the same for a user and for the attacker's script. */
-async function attempt(runId: string, username: string, password: string): Promise<Attempt> {
+/**
+ * One sign-in attempt, the same for a user and for the attacker's scripts.
+ * leaky: the server skips the dummy hash for unknown names, the shortcut that
+ * makes response times give accounts away.
+ */
+async function attempt(runId: string, username: string, password: string, opts: { leaky?: boolean } = {}): Promise<Attempt> {
   const account = await passwordAccount(runId, username);
   // A throttled account is refused before the password is even checked, or
   // the attacker would still learn whether each guess was right.
@@ -193,7 +249,7 @@ async function attempt(runId: string, username: string, password: string): Promi
   }
   const started = performance.now();
   if (!account) {
-    await matches("argon2id", await dummySecret(), password);
+    if (!opts.leaky) await matches("argon2id", await dummySecret(), password);
     return { result: "unknown", ms: performance.now() - started };
   }
   const ok = await matches(account.storage, account.secret, password);
@@ -213,12 +269,23 @@ const SAME_ANSWER: Check = {
   detail: "both get 401 \"Wrong username or password\", and an unknown name still costs one Argon2id hash, so the timing tells nothing either",
 };
 
-export function signInWithPassword(i: { runId: string; username: string; password: string }, startSession: (s: Omit<Session, "idHash" | "createdAt" | "expiresAt">) => Promise<Session>) {
+const LEAKY_ANSWER: Check = {
+  id: "same-answer",
+  label: "Same answer for an unknown user and a wrong password",
+  status: "fail",
+  detail: "\"No account with that name\" and \"Wrong password\" tell anyone which accounts exist, and skipping the hash for unknown names makes them answer faster too",
+  ruleId: "PW-05",
+};
+
+export function signInWithPassword(
+  i: { runId: string; username: string; password: string; leaky?: boolean },
+  startSession: (s: Omit<Session, "idHash" | "createdAt" | "expiresAt">) => Promise<Session>,
+) {
   return step("password.login", { "authscope.run": i.runId, "authscope.attack": "none" }, async () => {
     validate(i.username, i.password);
     const startedAt = Date.now();
     emit({ runId: i.runId, from: "browser", to: "app", kind: "request", label: "POST /api/password/login", payload: { username: i.username, password: masked(i.password) } });
-    const a = await attempt(i.runId, i.username, i.password);
+    const a = await attempt(i.runId, i.username, i.password, { leaky: i.leaky });
 
     if (a.result === "throttled") {
       markFailed("throttled");
@@ -246,12 +313,20 @@ export function signInWithPassword(i: { runId: string; username: string; passwor
         kind: "request",
         label: "Compares the password with the stored one",
         status: "fail",
-        checks: [{ id: "match", label: "Password matches", status: "fail", detail: a.result === "unknown" ? "no such account (compared against a dummy hash)" : "wrong password" }, SAME_ANSWER],
+        checks: [
+          { id: "match", label: "Password matches", status: "fail", detail: a.result === "unknown" ? (i.leaky ? "no such account (answered at once)" : "no such account (compared against a dummy hash)") : "wrong password" },
+          i.leaky ? LEAKY_ANSWER : SAME_ANSWER,
+        ],
         payload:
           a.result === "wrong"
             ? { serverSideOnly: { failedInARow: a.failedCount, nextTryAllowedIn: a.account.throttled ? `${a.waitSeconds}s` : "now (throttling is off)" } }
             : undefined,
       });
+      if (i.leaky) {
+        const unknown = a.result === "unknown";
+        emit({ runId: i.runId, from: "app", to: "browser", kind: "response", label: unknown ? "404: no account with that name" : "401: wrong password", status: "fail" });
+        throw new FlowError(unknown ? 404 : 401, unknown ? "No account with that username." : "Wrong password.");
+      }
       emit({ runId: i.runId, from: "app", to: "browser", kind: "response", label: "401: wrong username or password", status: "fail" });
       throw new FlowError(401, "Wrong username or password.");
     }
@@ -485,6 +560,229 @@ export function guessOnline(runId: string, username: unknown) {
       payload: { elapsed: pw.formatLongDuration(elapsed), note: "A longer list, or one built from this user's other leaked passwords, gets as many tries as it likes." },
     });
     return { takenOver: false, guesses };
+  });
+}
+
+// ---------- Attacks across the directory ----------
+
+/**
+ * Colleagues the lab adds to a run for the attacks that need many accounts.
+ * Created before the policy existed: two reused a password from the mock
+ * leak, two picked the seasonal kind spraying tries, the rest are random.
+ */
+const COLLEAGUES: readonly { username: string; password?: string }[] = [
+  { username: "frank", password: pw.MOCK_BREACH.find((b) => b.username === "frank")!.password },
+  { username: "grace", password: pw.MOCK_BREACH.find((b) => b.username === "grace")!.password },
+  { username: "heidi", password: "Winter2026!" },
+  { username: "ivan", password: "Welcome2026!" },
+  ...["judy", "mallory", "niaj", "olivia", "peggy", "rupert", "sybil", "trent"].map((username) => ({ username })),
+];
+
+async function ensureDirectory(runId: string): Promise<string[]> {
+  const existing = new Set((await passwordAccountsInRun(runId, 200)).map((a) => a.username.toLowerCase()));
+  const added: string[] = [];
+  for (const c of COLLEAGUES) {
+    if (existing.has(c.username)) continue;
+    const password = c.password ?? `${randomBytes(18).toString("base64url")} colleague`;
+    await createPasswordAccount({ runId, username: c.username, storage: "argon2id", secret: await toStored("argon2id", password), throttled: true });
+    added.push(c.username);
+  }
+  if (added.length > 0) {
+    emit({
+      runId,
+      from: "app",
+      to: "database",
+      kind: "note",
+      label: `Adds ${added.length} colleagues to this run's directory`,
+      status: "info",
+      payload: {
+        colleagues: added,
+        storage: "Argon2id, throttled, like a well-run app",
+        but: "Their accounts predate the password policy: some passwords are weak or reused. Which ones is what the attacks find out.",
+      },
+    });
+  }
+  return added;
+}
+
+const DEFENSES = {
+  stuffing: [
+    "Refuse breached passwords at sign-up and at every password change (the breach check above)",
+    "Limit and challenge by source across accounts, not only per account",
+    "MFA, or better, passkeys: a passkey is different for every site, so a leak elsewhere can't be replayed here",
+  ],
+  spraying: [
+    "The policy and breach check refuse seasonal passwords; check old ones at the next sign-in and ask for a change",
+    "Watch failures across accounts (one source, many accounts, the same few passwords) and challenge or block it",
+    "MFA, or passkeys, so a guessed password alone gets nothing",
+  ],
+};
+
+/** Replays another site's leak, one try per account: works wherever a password was reused. */
+export function credentialStuffing(runId: string) {
+  return step("password.attack.stuffing", { "authscope.run": runId, "authscope.attack": "credential-stuffing" }, async () => {
+    await ensureDirectory(runId);
+    const pairs = pw.MOCK_BREACH;
+    emit({
+      runId,
+      from: "attacker",
+      to: "app",
+      kind: "attack",
+      label: `Replays ${pairs.length} username and password pairs from another site's leak`,
+      status: "warn",
+      payload: {
+        source: "a made-up site's breach, bought on a forum",
+        pairs: pairs.map((b) => `${b.username} / ${b.password}`),
+        note: "One try per account, from many IP addresses: neither per-account nor per-address limits fire.",
+      },
+    });
+
+    const attempts: { account: string; ok: boolean }[] = [];
+    const takenOver: string[] = [];
+    let unknown = 0;
+    for (const b of pairs) {
+      const a = await attempt(runId, b.username, b.password);
+      if (a.result === "unknown") {
+        unknown++;
+        continue;
+      }
+      const ok = a.result === "ok";
+      attempts.push({ account: b.username, ok });
+      recordSignIn("password", ok ? "success" : "failure", undefined, "credential-stuffing");
+      if (ok) takenOver.push(a.account.username);
+    }
+
+    const checks: Check[] = [
+      pw.checkSprayDetection(attempts)[0]!,
+      ...takenOver.map((name): Check => ({ id: `reuse-${name}`, label: `${name} doesn't reuse a leaked password`, status: "fail", detail: "the password from the other site's leak works here", ruleId: "PW-06" })),
+    ];
+    emit({
+      runId,
+      from: "app",
+      to: "attacker",
+      kind: "response",
+      label: takenOver.length ? `${takenOver.length} of ${pairs.length} pairs worked: ${takenOver.join(", ")}` : `None of the ${pairs.length} pairs worked`,
+      status: takenOver.length ? "fail" : "pass",
+      checks,
+      payload: { takenOver, noSuchAccount: unknown, defenses: DEFENSES.stuffing },
+    });
+    return { takenOver, tried: pairs.length };
+  });
+}
+
+/** A few seasonal passwords against every account: stays under per-account limits. */
+export function passwordSpray(runId: string) {
+  return step("password.attack.spraying", { "authscope.run": runId, "authscope.attack": "password-spraying" }, async () => {
+    await ensureDirectory(runId);
+    const accounts = (await passwordAccountsInRun(runId, 200)).map((a) => a.username);
+    emit({
+      runId,
+      from: "attacker",
+      to: "app",
+      kind: "attack",
+      label: `Tries ${pw.SPRAY_PASSWORDS.length} seasonal passwords against all ${accounts.length} accounts`,
+      status: "warn",
+      payload: { passwords: pw.SPRAY_PASSWORDS, accounts, note: "Wide and slow: a few tries per account, spread over time and addresses." },
+    });
+
+    const attempts: { account: string; ok: boolean }[] = [];
+    const takenOver: { account: string; password: string }[] = [];
+    for (const password of pw.SPRAY_PASSWORDS) {
+      for (const account of accounts) {
+        if (takenOver.some((t) => t.account === account)) continue;
+        const a = await attempt(runId, account, password);
+        if (a.result === "unknown" || a.result === "throttled") continue;
+        const ok = a.result === "ok";
+        attempts.push({ account, ok });
+        recordSignIn("password", ok ? "success" : "failure", undefined, "password-spraying");
+        if (ok) takenOver.push({ account, password });
+      }
+    }
+
+    const checks: Check[] = [
+      ...pw.checkSprayDetection(attempts),
+      ...takenOver.map((t): Check => ({ id: `weak-${t.account}`, label: `${t.account}'s password passes today's policy`, status: "fail", detail: `"${t.password}": short, and on every spraying list`, ruleId: "PW-03" })),
+    ];
+    emit({
+      runId,
+      from: "app",
+      to: "attacker",
+      kind: "response",
+      label: takenOver.length ? `${takenOver.length} accounts fell: ${takenOver.map((t) => t.account).join(", ")}` : "No account fell",
+      status: takenOver.length ? "fail" : "pass",
+      checks,
+      payload: { tries: attempts.length, takenOver, defenses: DEFENSES.spraying },
+    });
+    return { takenOver: takenOver.map((t) => t.account), tries: attempts.length };
+  });
+}
+
+/** Usernames attackers try first. */
+const PROBES = ["admin", "root", "support", "test", "alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "oscar", "zoe"];
+
+const median = (xs: number[]) => {
+  if (xs.length === 0) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)]!;
+};
+
+/** Probes likely usernames with a wrong password: the answers, and their timing, say which exist. */
+export function enumerateUsers(runId: string, leaky: boolean) {
+  return step("password.attack.enumeration", { "authscope.run": runId, "authscope.attack": "enumeration" }, async () => {
+    await ensureDirectory(runId);
+    emit({
+      runId,
+      from: "attacker",
+      to: "app",
+      kind: "attack",
+      label: `Probes ${PROBES.length} likely usernames with a wrong password`,
+      status: "warn",
+      payload: { probes: PROBES, server: leaky ? "leaky: says which part was wrong" : "one answer for both cases" },
+    });
+
+    const results: { name: string; exists: boolean; answer: string; ms: number }[] = [];
+    for (const name of PROBES) {
+      const started = performance.now();
+      const a = await attempt(runId, name, `wrong ${randomBytes(6).toString("hex")}`, { leaky });
+      const ms = performance.now() - started;
+      const exists = a.result !== "unknown";
+      if (exists) recordSignIn("password", "failure", undefined, "enumeration");
+      const answer =
+        a.result === "throttled" ? "429 Too many attempts" : leaky ? (exists ? "401 Wrong password" : "404 No account with that username") : "401 Wrong username or password";
+      results.push({ name, exists, answer, ms });
+    }
+
+    const byAnswer = results.filter((r) => r.answer !== "401 Wrong username or password" && r.answer !== "404 No account with that username").map((r) => r.name);
+    const unknownMs = median(results.filter((r) => !r.exists).map((r) => r.ms));
+    const realMs = median(results.filter((r) => r.exists).map((r) => r.ms));
+    // A gap bigger than jitter: 5 ms, or a quarter of the slower path.
+    const timingLeaks = Math.abs(realMs - unknownMs) > Math.max(5, 0.25 * Math.max(realMs, unknownMs));
+    const checks: Check[] = [
+      leaky ? LEAKY_ANSWER : { ...SAME_ANSWER, status: byAnswer.length ? "warn" : "pass", detail: byAnswer.length ? "same message, but only a real account can be throttled: a 429 gives it away" : SAME_ANSWER.detail },
+      {
+        id: "timing",
+        label: "Response time doesn't depend on the account",
+        status: timingLeaks ? "fail" : "pass",
+        detail: `unknown names answered in ${unknownMs.toFixed(0)} ms, real ones in ${realMs.toFixed(0)} ms${timingLeaks ? ": a stopwatch tells them apart" : ""}`,
+        ruleId: timingLeaks ? "PW-05" : undefined,
+      },
+    ];
+    const found = [...new Set([...byAnswer, ...(timingLeaks ? results.filter((r) => r.exists).map((r) => r.name) : [])])];
+    emit({
+      runId,
+      from: "app",
+      to: "attacker",
+      kind: "response",
+      label: found.length ? `The attacker learns ${found.length} real accounts: ${found.join(", ")}` : "The answers give nothing away",
+      status: found.length ? "fail" : "pass",
+      checks,
+      payload: {
+        answers: Object.fromEntries(results.map((r) => [r.name, `${r.answer}, ${r.ms.toFixed(0)} ms`])),
+        why: "A list of real accounts makes spraying and stuffing cheaper, and phishing more convincing.",
+        stillOpen: "Sign-up can leak the same thing (\"that username is taken\"), and so can password reset.",
+      },
+    });
+    return { found, leaky };
   });
 }
 

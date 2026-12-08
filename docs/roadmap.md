@@ -40,12 +40,13 @@ attacks that work against it and the checks that stop them.
 - [x] Passwords: how they're stored (plain text, a fast hash, Argon2id) and what a database leak gives away for each, cracked live
 - [x] Online guessing against one account, and throttling that doubles the wait (PW-04)
 - [x] Policy: 15 characters, a common-password list, no composition rules (NIST SP 800-63B-4)
-- [ ] Credential stuffing and password spraying across accounts, and breached-password checks (the Pwned Passwords range API)
+- [x] Breach check at sign-up, k-anonymity style: the lab's own leak list, or the Pwned Passwords range API when configured (PW-06)
+- [x] Credential stuffing with a mock leak, and password spraying with seasonal passwords, across a seeded directory of colleagues (PW-07)
 - [ ] TOTP authenticator apps: enrollment by QR code, the shared secret, clock drift
-- [ ] Email codes and magic links, delivered to the lab's inbox
+- [ ] Email codes and magic links, delivered to the lab's inbox, and password reset (with its enumeration risk)
 - [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
 - [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey
-- [ ] Account enumeration through sign-in, sign-up and reset messages (sign-in answers the same already; sign-up's "taken" is flagged as PW-05)
+- [x] Account enumeration through sign-in messages, timing and 429s, and sign-up's "taken" (PW-05)
 
 **SAML 2.0**
 - [ ] SAML in the shared engine: decode, verify signatures, check conditions

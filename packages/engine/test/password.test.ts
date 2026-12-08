@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   bruteForceLog10,
+  checkBreach,
+  checkSprayDetection,
+  countInRange,
+  localRange,
+  rangeQuery,
+  SPRAY_PASSWORDS,
   checkPasswordPolicy,
   checkStorage,
   checkThrottling,
@@ -72,5 +78,39 @@ describe("online guessing", () => {
     expect(bruteForceLog10("abcdefgh")).toBeCloseTo(8 * Math.log10(26));
     expect(crackTime(bruteForceLog10("abcdefgh"), 1e10)).toMatch(/s|ms/);
     expect(crackTime(bruteForceLog10("plum kettle orbit lantern"), 1e10)).toMatch(/years/);
+  });
+});
+
+describe("breached passwords (k-anonymity)", () => {
+  it("sends five hex characters and keeps the rest", async () => {
+    const { prefix, suffix } = await rangeQuery("password123");
+    expect(prefix).toBe("CBFDA");
+    expect(prefix.length + suffix.length).toBe(40);
+  });
+
+  it("finds a breached password in the lab's own range answer", async () => {
+    const { prefix, suffix } = await rangeQuery("frankie goes to the lake 1987");
+    expect(countInRange(await localRange(prefix), suffix)).toBeGreaterThan(0);
+    const fresh = await rangeQuery(`fresh ${Math.random()} passphrase`);
+    expect(countInRange(await localRange(fresh.prefix), fresh.suffix)).toBe(0);
+  });
+
+  it("ignores padding lines with a count of 0", () => {
+    expect(countInRange("ABC:0\r\nDEF:12", "ABC")).toBe(0);
+    expect(countInRange("ABC:0\r\nDEF:12", "DEF")).toBe(12);
+  });
+
+  it("fails a breached password (PW-06) and warns when the service is down", () => {
+    expect(checkBreach({ count: 3, source: "x", checked: true })).toMatchObject({ status: "fail", ruleId: "PW-06" });
+    expect(checkBreach({ count: 0, source: "x", checked: false }).status).toBe("warn");
+  });
+});
+
+describe("password spraying", () => {
+  it("stays under per-account limits but shows up across accounts (PW-07)", () => {
+    const attempts = ["a", "b", "c", "d", "e", "f"].flatMap((account) => SPRAY_PASSWORDS.map(() => ({ account, ok: false })));
+    const checks = checkSprayDetection(attempts);
+    expect(checks.find((c) => c.id === "throttle")).toMatchObject({ status: "fail", ruleId: "PW-07" });
+    expect(checks.find((c) => c.id === "spray-detected")?.status).toBe("pass");
   });
 });

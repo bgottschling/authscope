@@ -20,6 +20,12 @@ export const config = {
     /** A sensitive action needs a passkey check this recent. */
     stepUpSeconds: 2 * 60,
   },
+  /**
+   * Pwned Passwords range API for the breach check at sign-up, such as
+   * https://api.pwnedpasswords.com. Empty: the lab's own leak list only, and
+   * nothing leaves the cluster.
+   */
+  pwnedPasswordsUrl: (process.env.PWNED_PASSWORDS_URL ?? "").replace(/\/$/, ""),
   /** The lab's mail catcher, where Keycloak's verification emails land. */
   mailUrl: process.env.MAIL_URL ?? "https://mail.authscope.localtest.me",
   /** Look-alike origin the phishing toggle pretends the browser recorded. */

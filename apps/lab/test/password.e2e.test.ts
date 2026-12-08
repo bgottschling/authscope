@@ -6,13 +6,19 @@ import { describe, expect, it } from "vitest";
 
 const LAB = process.env.LAB_URL;
 const suite = LAB && process.env.LAB_PASSWORD !== "0" ? describe : describe.skip;
-const runId = `pw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const newRun = () => `pw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const runId = newRun();
 
 /** A long random passphrase: passes the policy and isn't on any list. */
 const strong = () => `e2e ${crypto.randomUUID()} passphrase`;
 
 class Client {
   cookie = "";
+  readonly run: string;
+
+  constructor(run = runId) {
+    this.run = run;
+  }
 
   async call<T = Record<string, unknown>>(path: string, body?: unknown, method = "POST") {
     const r = await fetch(`${LAB}${path}`, {
@@ -26,21 +32,25 @@ class Client {
   }
 
   register(username: string, password: string, settings: { storage?: string; enforcePolicy?: boolean; throttled?: boolean } = {}) {
-    return this.call<{ username: string }>("/api/password/register", { runId, username, password, ...settings });
+    return this.call<{ username: string }>("/api/password/register", { runId: this.run, username, password, ...settings });
   }
 
   login(username: string, password: string) {
-    return this.call<{ user: string }>("/api/password/login", { runId, username, password });
+    return this.call<{ user: string }>("/api/password/login", { runId: this.run, username, password });
   }
 
   attack(username: string, attack: "leak" | "guess") {
-    return this.call<{ cracked?: boolean; takenOver?: boolean; throttled?: boolean; guesses: number; password?: string }>("/api/password/attack", { runId, username, attack });
+    return this.call<{ cracked?: boolean; takenOver?: boolean; throttled?: boolean; guesses: number; password?: string }>("/api/password/attack", { runId: this.run, username, attack });
+  }
+
+  directoryAttack(attack: "stuff" | "spray" | "enumerate", leaky = false) {
+    return this.call<{ takenOver?: string[]; found?: string[] }>("/api/password/attack", { runId: this.run, attack, leaky });
   }
 }
 
-async function events(): Promise<{ label: string; status?: string; payload?: Record<string, unknown>; checks?: { id: string; status: string; ruleId?: string }[] }[]> {
+async function events(run = runId): Promise<{ label: string; status?: string; payload?: Record<string, unknown>; checks?: { id: string; status: string; ruleId?: string }[] }[]> {
   const ctrl = new AbortController();
-  const r = await fetch(`${LAB}/api/events?run=${runId}`, { signal: ctrl.signal });
+  const r = await fetch(`${LAB}/api/events?run=${run}`, { signal: ctrl.signal });
   const reader = r.body!.getReader();
   let text = "";
   const deadline = Date.now() + 1500;
@@ -138,5 +148,45 @@ suite("Passwords: guessing online", () => {
     expect(r.body.takenOver).toBe(true);
     const verdict = (await events()).find((e) => e.label.startsWith("200: account taken over"))!;
     expect(verdict.checks!.find((k) => k.id === "throttle")).toMatchObject({ status: "fail", ruleId: "PW-04" });
+  });
+});
+
+suite("Passwords: breaches and the whole directory", () => {
+  const run = newRun();
+
+  it("refuses a password from a known breach at sign-up (PW-06)", async () => {
+    const r = await new Client(run).register("breach-check", "frankie goes to the lake 1987");
+    expect(r.status).toBe(422);
+    expect(r.body.error).toMatch(/PW-06/);
+    const check = (await events(run)).find((e) => e.label.startsWith("Checks known breaches"))!;
+    expect(check.checks![0]).toMatchObject({ status: "fail", ruleId: "PW-06" });
+    expect(String(check.payload!.sent)).toMatch(/GET \/range\/[0-9A-F]{5} from its own leak list/);
+  });
+
+  it("credential stuffing takes over whoever reused a leaked password", { timeout: 30_000 }, async () => {
+    const c = new Client(run);
+    expect((await c.register("alice", "sunrise over the harbor 2019", { enforcePolicy: false })).status).toBe(201);
+    const r = await c.directoryAttack("stuff");
+    expect(r.body.takenOver).toEqual(expect.arrayContaining(["alice", "frank", "grace"]));
+    expect(r.body.takenOver).not.toContain("judy");
+  });
+
+  it("spraying stays under per-account throttling and finds the seasonal passwords (PW-07)", { timeout: 30_000 }, async () => {
+    const r = await new Client(run).directoryAttack("spray");
+    expect(r.body.takenOver).toEqual(expect.arrayContaining(["heidi", "ivan"]));
+    const verdict = (await events(run)).find((e) => e.label.endsWith("accounts fell: heidi, ivan") || e.label.includes("accounts fell"))!;
+    expect(verdict.checks!.find((k) => k.id === "throttle")).toMatchObject({ status: "fail", ruleId: "PW-07" });
+    expect(verdict.checks!.find((k) => k.id === "spray-detected")?.status).toBe("pass");
+  });
+
+  it("leaky messages give the usernames away; one answer for both doesn't", { timeout: 30_000 }, async () => {
+    const leaky = await new Client(newRun()).directoryAttack("enumerate", true);
+    expect(leaky.body.found).toEqual(expect.arrayContaining(["frank", "grace", "heidi", "ivan", "judy"]));
+
+    const uniformRun = newRun();
+    await new Client(uniformRun).directoryAttack("enumerate", false);
+    const verdict = (await events(uniformRun)).find((e) => e.label.startsWith("The attacker learns") || e.label === "The answers give nothing away")!;
+    expect(verdict.checks!.find((k) => k.id === "same-answer")?.status).toBe("pass");
+    expect(Object.values(verdict.payload!.answers as Record<string, string>).every((a) => a.startsWith("401 Wrong username or password"))).toBe(true);
   });
 });

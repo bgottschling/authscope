@@ -18,6 +18,11 @@ oidc:
 # Where Keycloak's verification emails can be read (gitops/platform/mail).
 mailUrl: https://mail.authscope.localtest.me
 
+# Breach check at sign-up in the passwords lab. Empty: the lab's own leak list
+# only. https://api.pwnedpasswords.com also checks the real Pwned Passwords
+# corpus; only five hex characters of each password's SHA-1 leave the cluster.
+pwnedPasswordsUrl: ""
+
 # Secret with OIDC_CLIENT_SECRET and SESSION_SECRET (sealed in gitops/platform/authscope).
 secretName: authscope
 

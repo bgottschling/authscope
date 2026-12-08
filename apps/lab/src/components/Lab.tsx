@@ -9,6 +9,16 @@ import { SequenceDiagram } from "./SequenceDiagram";
 type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbound";
 type Storage = "argon2id" | "sha256" | "plain";
 
+type PasswordAttack = "leak" | "guess" | "stuff" | "spray" | "enumerate";
+
+const PASSWORD_ATTACKS: readonly (readonly [PasswordAttack, string])[] = [
+  ["leak", "Leak the table and crack it offline"],
+  ["guess", "Guess this account's password online"],
+  ["stuff", "Credential stuffing: another site's leak"],
+  ["spray", "Password spraying: every account"],
+  ["enumerate", "Find which usernames exist"],
+];
+
 const STORAGE_CHOICES: readonly (readonly [Storage, string])[] = [
   ["argon2id", "Argon2id (the right way)"],
   ["sha256", "SHA-256, no salt"],
@@ -51,12 +61,14 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string }>();
   const [session, setSession] = useState<SessionInfo>({ signedIn: false });
   const [supported, setSupported] = useState(true);
-  const [pw, setPw] = useState<{ username: string; password: string; storage: Storage; policy: boolean; throttle: boolean }>({
+  const [pw, setPw] = useState<{ username: string; password: string; storage: Storage; policy: boolean; throttle: boolean; leaky: boolean; attack: PasswordAttack }>({
     username: "alice",
     password: "",
     storage: "argon2id",
     policy: true,
     throttle: true,
+    leaky: false,
+    attack: "leak",
   });
   const seen = useRef(new Set<string>());
   const oidcIntent = useRef<"signin" | "register">("signin");
@@ -189,16 +201,27 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
 
   const pwSignIn = () =>
     run("pw-login", async () => {
-      const r = await api<{ user: string }>("/api/password/login", { runId, username: pw.username, password: pw.password });
+      const r = await api<{ user: string }>("/api/password/login", { runId, username: pw.username, password: pw.password, leaky: pw.leaky });
       return `Signed in as ${r.user} with a password.`;
     });
 
-  const pwAttack = (attack: "leak" | "guess") =>
-    run(`pw-${attack}`, async () => {
-      const r = await api<{ cracked?: boolean; takenOver?: boolean; throttled?: boolean; guesses: number }>("/api/password/attack", { runId, username: pw.username, attack });
+  const pwAttack = () =>
+    run("pw-attack", async () => {
+      const attack = pw.attack;
+      const r = await api<{ cracked?: boolean; takenOver?: boolean | string[]; throttled?: boolean; guesses?: number; found?: string[] }>("/api/password/attack", {
+        runId,
+        username: pw.username,
+        attack,
+        leaky: pw.leaky,
+      });
       if (attack === "leak") return r.cracked ? `The attacker cracked ${pw.username}'s password.` : `The attacker didn't crack it in ${r.guesses} guesses; the diagram shows why.`;
-      if (r.takenOver) return `The attacker got into ${pw.username} on guess ${r.guesses}.`;
-      return r.throttled ? `Throttling stopped the attacker after ${r.guesses} guesses.` : `No guess worked, but nothing stopped the attacker.`;
+      if (attack === "guess") {
+        if (r.takenOver) return `The attacker got into ${pw.username} on guess ${r.guesses}.`;
+        return r.throttled ? `Throttling stopped the attacker after ${r.guesses} guesses.` : "No guess worked, but nothing stopped the attacker.";
+      }
+      if (attack === "enumerate") return r.found?.length ? `The attacker now knows ${r.found.length} real usernames.` : "The answers gave nothing away.";
+      const lost = Array.isArray(r.takenOver) ? r.takenOver : [];
+      return lost.length ? `Accounts taken over: ${lost.join(", ")}.` : "No account fell.";
     });
 
   const verify = () => run("verify", async () => {
@@ -322,6 +345,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
             </div>
             <Toggle label="Enforce the password policy" checked={pw.policy} onChange={(on) => setPw((p) => ({ ...p, policy: on }))} />
             <Toggle label="Throttle wrong guesses" checked={pw.throttle} onChange={(on) => setPw((p) => ({ ...p, throttle: on }))} />
+            <Toggle label="Leaky error messages (say which part was wrong)" checked={pw.leaky} onChange={(on) => setPw((p) => ({ ...p, leaky: on }))} />
             <div className="button-row">
               <button onClick={pwRegister} disabled={disabled || !pw.password}>
                 {busy === "pw-register" ? "Working…" : "Create account"}
@@ -330,13 +354,20 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
                 {busy === "pw-login" ? "Working…" : "Sign in"}
               </button>
             </div>
-            <button className="attack-button" onClick={() => pwAttack("leak")} disabled={disabled}>
-              {busy === "pw-leak" ? "Cracking…" : "Attack: leak the table and crack it"}
+            <div className="radio" role="radiogroup" aria-label="Password attack">
+              {PASSWORD_ATTACKS.map(([v, l]) => (
+                <label key={v}>
+                  <input type="radio" name="pw-attack" checked={pw.attack === v} onChange={() => setPw((p) => ({ ...p, attack: v }))} /> {l}
+                </label>
+              ))}
+            </div>
+            <button className="attack-button" onClick={pwAttack} disabled={disabled}>
+              {busy === "pw-attack" ? "Attacking…" : "Run the attack"}
             </button>
-            <button className="attack-button" onClick={() => pwAttack("guess")} disabled={disabled}>
-              {busy === "pw-guess" ? "Guessing…" : "Attack: guess online with common passwords"}
-            </button>
-            <p className="hint">Storage, policy and throttling are fixed when the account is created. Accounts belong to this run: clearing the diagram starts over.</p>
+            <p className="hint">
+              Storage, policy and throttling are fixed when an account is created; leaky messages apply right away. Stuffing, spraying and the username probe add 12
+              colleagues to this run first. Accounts belong to this run: clearing the diagram starts over.
+            </p>
           </section>
 
           <section className="flow">

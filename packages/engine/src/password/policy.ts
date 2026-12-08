@@ -30,7 +30,7 @@ export function checkPasswordPolicy(password: string, opts: { username?: string;
     id: "length",
     label: `At least ${policy.minLength} characters`,
     status: length >= policy.minLength ? "pass" : "fail",
-    detail: `${length} characters${length >= policy.minLength ? "" : `: NIST asks for ${policy.minLength} when the password is the only factor`}`,
+    detail: `${length} characters${length >= policy.minLength ? "" : `; NIST asks for ${policy.minLength} when the password is the only factor`}`,
     ruleId: length >= policy.minLength ? undefined : "PW-03",
   });
   if (length > policy.maxLength) {
@@ -42,18 +42,18 @@ export function checkPasswordPolicy(password: string, opts: { username?: string;
     id: "common",
     label: "Not a known common password",
     status: common ? "fail" : "pass",
-    detail: common ? "on the list attackers try first, in stuffing, spraying and offline cracking" : `checked against ${policy.blocklist.size} common passwords`,
+    detail: common ? "it's on the list attackers try first, in stuffing, spraying and offline cracking" : `checked against ${policy.blocklist.size} common passwords`,
     ruleId: common ? "PW-03" : undefined,
   });
 
   const distinct = new Set(lowered).size;
   if (length > 0 && distinct <= 3) {
-    checks.push({ id: "repetitive", label: "Not just a few repeated characters", status: "fail", detail: `only ${distinct} different characters`, ruleId: "PW-03" });
+    checks.push({ id: "repetitive", label: "Not just a few repeated characters", status: "fail", detail: `it uses only ${distinct} different characters`, ruleId: "PW-03" });
   }
 
   const user = opts.username?.normalize("NFKC").toLowerCase();
   if (user && user.length >= 3 && lowered.includes(user)) {
-    checks.push({ id: "username", label: "Doesn't contain the username", status: "fail", detail: "the username is the first thing a targeted attacker tries", ruleId: "PW-03" });
+    checks.push({ id: "username", label: "Doesn't contain the username", status: "fail", detail: "it contains the username, the first thing a targeted attacker tries", ruleId: "PW-03" });
   }
 
   checks.push({
