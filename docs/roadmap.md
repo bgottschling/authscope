@@ -32,9 +32,9 @@ Every method gets both halves, registration and sign-in, drawn live, with the
 attacks that work against it and the checks that stop them.
 
 **OIDC sign-up**
-- [ ] Keycloak self-registration, started from the lab with `prompt=create`
-- [ ] Email verification through a mail catcher in the cluster; the `email_verified` claim and why an app must check it before trusting an email
-- [ ] Password policy shown and explained (length over composition rules, as NIST SP 800-63B recommends)
+- [x] Keycloak self-registration, started from the lab with `prompt=create`
+- [x] Email verification through a mail catcher in the cluster; the `email_verified` claim and why an app must check it before trusting an email (OIDC-12)
+- [x] Password policy: length over composition rules, as NIST SP 800-63B recommends
 
 **Before passkeys: the older methods**
 - [ ] Passwords: how they're stored (plain text, a fast hash, Argon2id) and what a database leak gives away for each
