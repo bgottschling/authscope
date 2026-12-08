@@ -15,7 +15,10 @@ type Settings = { encrypted?: boolean; window?: number; throttle?: "account" | "
 /** A browser: keeps every cookie the lab sets, by name. */
 class Client {
   jar = new Map<string, string>();
-  constructor(readonly run: string) {}
+  readonly run: string;
+  constructor(run: string) {
+    this.run = run;
+  }
 
   async call<T = Record<string, unknown>>(path: string, body?: unknown, method = "POST") {
     const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ");
