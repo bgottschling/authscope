@@ -35,7 +35,7 @@ Burn rate 14.4 spends 2% of a 30-day budget in an hour (or a 7-day budget in abo
    | `tls` | the certificate didn't verify | `kubectl -n gateway get certificate authscope-tls`, cert-manager logs, the `lab-root-ca` ConfigMap |
    | `network`, `timeout` | nothing answered | Envoy Gateway pods, the HTTPRoute, the lab pod |
    | `http-5xx` | the lab answered with an error | lab logs, the failed steps table (Tempo) |
-   | `unknown-credential` | the lab no longer knows the prober's passkey | the lab restarted: credentials live in memory (see below) |
+   | `unknown-credential` | the lab no longer knows the prober's passkey | the lab's database (see below) |
    | `idp-http-*` | Keycloak didn't serve its sign-in page | `kubectl -n keycloak get keycloak,pods`, Keycloak logs |
 
 2. **What did the lab see?** The *Failed sign-in steps* table lists lab spans that ended in an error. Open one to see the step, its attributes (`authscope.run`, `authscope.attack`) and the exception.
@@ -46,7 +46,7 @@ Burn rate 14.4 spends 2% of a 30-day budget in an hour (or a 7-day budget in abo
 
 ## Known causes
 
-- **The lab restarted** (deploy, eviction, crash): users, passkeys and sessions live in process memory, so every returning user fails with "unknown credential" until they register again. The prober re-registers on its next run, so the alert clears by itself; real users would not recover. See [the postmortem](../postmortems/2026-12-07-deploy-forgot-every-passkey.md).
+- **The lab's database lost its data** (volume deleted, `seal-secrets.sh --force` followed by a rebuild): every returning user fails with "unknown credential" until they register again. The prober registers a new passkey on its next run, so the alert clears by itself; real users would not recover. A plain restart or deploy of the lab doesn't cause this: its state is in Postgres (`kubectl -n authscope get pod postgres-0`, and `/api/ready` returns 503 while the lab can't reach it).
 - **RP ID changed**: passkeys are bound to the RP ID they were made for. Changing `rpId` in the chart orphans every existing passkey (rule PK-01).
 - **Clock skew or a slow node**: shows up in the time SLO first. Check node pressure with `kubectl top nodes`.
 

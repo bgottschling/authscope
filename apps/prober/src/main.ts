@@ -91,8 +91,8 @@ async function passkeySignIn(headers: Record<string, string>): Promise<void> {
   const response = await authenticator!.authenticationJSON(opts.body.challenge);
   const v = await call<{ verified?: boolean; error?: string }>("/api/passkey/login/verify", { body: { runId: RUN_ID, response }, headers });
   if (!v.res.ok) {
-    // The lab keeps credentials in memory: after a restart it no longer knows
-    // this passkey. Count the failure (real users hit it too), then re-register.
+    // The lab no longer knows this passkey (its database was reset). Count the
+    // failure (real users would hit it too), then register a new one next run.
     const unknown = /not registered|unknown credential|no such credential/i.test(v.body.error ?? "");
     if (unknown) authenticator = undefined;
     throw new ProbeFailure(unknown ? "unknown-credential" : `http-${v.res.status}`, `sign-in: ${v.body.error ?? v.res.statusText}`);
