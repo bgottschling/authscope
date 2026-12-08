@@ -45,6 +45,12 @@ suite("Phishing relay, illustrated", () => {
     expect(win.checks!.find((c) => c.id === "phishing")!.status).toBe("fail");
   });
 
+  it("a texted code goes the same way", { timeout: 15_000 }, async () => {
+    const run = newRun();
+    expect((await play(run, "sms")).body.takenOver).toBe(true);
+    expect((await events(run)).some((e) => e.label.startsWith("The user reads 215 607 on their phone"))).toBe(true);
+  });
+
   it("an emailed code goes the same way", { timeout: 15_000 }, async () => {
     const run = newRun();
     expect((await play(run, "email-code")).body.takenOver).toBe(true);
@@ -59,6 +65,6 @@ suite("Phishing relay, illustrated", () => {
   });
 
   it("refuses an unknown factor", async () => {
-    expect((await play(newRun(), "sms")).status).toBe(400);
+    expect((await play(newRun(), "carrier-pigeon")).status).toBe(400);
   });
 });

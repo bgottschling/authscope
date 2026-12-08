@@ -35,7 +35,7 @@ export interface Session {
   /** SHA-256 of the cookie value: the cookie itself is never stored. */
   idHash: string;
   userId?: string;
-  method: "passkey" | "oidc" | "password" | "password+totp" | "email-code" | "magic-link";
+  method: "passkey" | "oidc" | "password" | "password+totp" | "password+sms" | "email-code" | "magic-link";
   subject: string;
   /** The lab account (run_id/username_key) for password-family sessions. */
   account?: string;
@@ -512,7 +512,7 @@ export interface EmailToken {
   tokenHash: string;
   runId: string;
   username: string;
-  purpose: "code" | "link" | "reset";
+  purpose: "code" | "link" | "reset" | "sms";
   browserHash?: string;
   oneClick: boolean;
   singleUse: boolean;
@@ -561,12 +561,12 @@ export async function emailToken(tokenHash: string): Promise<EmailToken | undefi
   return r ? toEmailToken(r) : undefined;
 }
 
-/** The account's newest code that is still usable. */
-export async function activeEmailCode(runId: string, username: string): Promise<EmailToken | undefined> {
+/** The account's newest code (emailed, or texted) that is still usable. */
+export async function activeEmailCode(runId: string, username: string, purpose: "code" | "sms" = "code"): Promise<EmailToken | undefined> {
   await ready();
   const [r] = await sql`
     select t.*, a.username from email_tokens t join password_accounts a using (run_id, username_key)
-    where t.run_id = ${runId} and t.username_key = ${key(username)} and t.purpose = 'code'
+    where t.run_id = ${runId} and t.username_key = ${key(username)} and t.purpose = ${purpose}
       and t.used_at is null and t.expires_at > now()
     order by t.created_at desc limit 1`;
   return r ? toEmailToken(r) : undefined;
@@ -626,4 +626,68 @@ export async function endAccountSessions(account: string, exceptIdHash?: string)
 export async function countAccountSessions(account: string): Promise<number> {
   const [r] = await sql`select count(*)::int as n from sessions where account = ${account} and expires_at > now()`;
   return r!.n as number;
+}
+
+// ---------- Texted codes, over the simulated phone network ----------
+
+export interface SmsFactor {
+  runId: string;
+  username: string;
+  phone: string;
+  simHolder: "user" | "attacker";
+  simChangedAt?: number;
+  confirmedAt?: number;
+}
+
+function toSmsFactor(r: Row): SmsFactor {
+  return {
+    runId: r.run_id as string,
+    username: r.username as string,
+    phone: r.phone as string,
+    simHolder: r.sim_holder as SmsFactor["simHolder"],
+    simChangedAt: ms(r.sim_changed_at),
+    confirmedAt: ms(r.confirmed_at),
+  };
+}
+
+/** Adds a phone, unconfirmed, replacing any earlier one. The SIM starts with its owner. */
+export async function saveSmsFactor(runId: string, username: string, phone: string): Promise<void> {
+  await ready();
+  await sql`
+    insert into sms_factors (run_id, username_key, phone) values (${runId}, ${key(username)}, ${phone})
+    on conflict (run_id, username_key) do update set
+      phone = excluded.phone, sim_holder = 'user', sim_changed_at = null, confirmed_at = null, created_at = now()`;
+}
+
+export async function smsFactor(runId: string, username: string): Promise<SmsFactor | undefined> {
+  await ready();
+  const [r] = await sql`
+    select f.*, a.username from sms_factors f join password_accounts a using (run_id, username_key)
+    where f.run_id = ${runId} and f.username_key = ${key(username)}`;
+  return r ? toSmsFactor(r) : undefined;
+}
+
+export async function confirmSmsFactor(runId: string, username: string): Promise<void> {
+  await sql`update sms_factors set confirmed_at = now() where run_id = ${runId} and username_key = ${key(username)}`;
+}
+
+/** Moves the number's SIM: to the attacker (a SIM swap), or back to its owner. */
+export async function setSimHolder(runId: string, username: string, holder: SmsFactor["simHolder"], changedAt: Date | null): Promise<void> {
+  await sql`update sms_factors set sim_holder = ${holder}, sim_changed_at = ${changedAt} where run_id = ${runId} and username_key = ${key(username)}`;
+}
+
+export async function addSmsMessage(m: { runId: string; username: string; phone: string; deliveredTo: SmsFactor["simHolder"]; body: string }): Promise<void> {
+  await sql`
+    insert into sms_messages (run_id, username_key, phone, delivered_to, body)
+    values (${m.runId}, ${key(m.username)}, ${m.phone}, ${m.deliveredTo}, ${m.body})`;
+}
+
+/** Texts that reached this SIM holder for the account, newest first. */
+export async function smsMessages(runId: string, username: string, holder: SmsFactor["simHolder"], limit = 8): Promise<{ id: string; body: string; at: number }[]> {
+  await ready();
+  const rows = await sql`
+    select id, body, created_at from sms_messages
+    where run_id = ${runId} and username_key = ${key(username)} and delivered_to = ${holder}
+    order by created_at desc limit ${limit}`;
+  return rows.map((r) => ({ id: String(r.id), body: r.body as string, at: ms(r.created_at)! }));
 }

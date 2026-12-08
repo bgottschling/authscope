@@ -25,6 +25,7 @@ import {
   recordTicketFailure,
   recordTotpFailure,
   saveTotpFactor,
+  smsFactor,
   totpFactor,
   totpFactorsInRun,
   useRecoveryCode,
@@ -120,7 +121,7 @@ function verificationPayload(r: otp.VerifyResult, typed: string, f: TotpFactor, 
 }
 
 /** The signed-in password account: adding a factor needs a session, not just a name. */
-async function signedInAccount(runId: string, session: Session | undefined): Promise<PasswordAccount> {
+export async function signedInAccount(runId: string, session: Session | undefined): Promise<PasswordAccount> {
   if (!session?.account || !session.method.startsWith("password")) {
     throw new FlowError(401, "Sign in with a password first: setting up an authenticator needs a signed-in session.");
   }
@@ -252,19 +253,30 @@ export function confirmTotp(runId: string, session: Session | undefined, code: u
 
 // ---------- Sign-in: the code step ----------
 
-async function newTicket(runId: string, username: string): Promise<string> {
+export async function newTicket(runId: string, username: string): Promise<string> {
   const ticket = randomId(32);
   await createMfaTicket(runId, username, hashToken(ticket), Date.now() + config.session.mfaSeconds * 1000);
   return ticket;
 }
 
+export type SecondFactor = "totp" | "sms";
+
+/** The account's confirmed second factors, strongest first. */
+export async function secondFactors(runId: string, username: string): Promise<SecondFactor[]> {
+  const out: SecondFactor[] = [];
+  if ((await totpFactor(runId, username))?.confirmedAt) out.push("totp");
+  if ((await smsFactor(runId, username))?.confirmedAt) out.push("sms");
+  return out;
+}
+
 /**
- * After a right password: if the account has a confirmed authenticator, a code
- * is due, so no session starts yet. Returns the ticket for the code step.
+ * After a right password: if the account has a confirmed second factor, a
+ * code is due, so no session starts yet. Returns the ticket for the code
+ * step and the factors it accepts.
  */
-export async function startSecondFactor(runId: string, username: string): Promise<string | undefined> {
-  const f = await totpFactor(runId, username);
-  return f?.confirmedAt ? newTicket(runId, username) : undefined;
+export async function startSecondFactor(runId: string, username: string): Promise<{ ticket: string; factors: SecondFactor[] } | undefined> {
+  const factors = await secondFactors(runId, username);
+  return factors.length ? { ticket: await newTicket(runId, username), factors } : undefined;
 }
 
 type CodeAttempt =

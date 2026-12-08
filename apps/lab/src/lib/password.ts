@@ -20,23 +20,22 @@ import {
   passwordAccountsInRun,
   recordPasswordFailure,
   resetPasswordFailures,
-  totpFactor,
   type PasswordAccount,
   type Session,
 } from "./store";
 import { markFailed, recordSignIn, step } from "./telemetry";
-import { startSecondFactor } from "./totp";
+import { secondFactors, startSecondFactor } from "./totp";
 
-/** True when the account has a confirmed authenticator: a right password alone doesn't sign in. */
+/** True when the account has a confirmed second factor: a right password alone doesn't sign in. */
 async function hasSecondFactor(runId: string, username: string): Promise<boolean> {
-  return Boolean((await totpFactor(runId, username))?.confirmedAt);
+  return (await secondFactors(runId, username)).length > 0;
 }
 
 const SECOND_FACTOR: Check = {
   id: "second-factor",
   label: "A second factor stops a known password",
   status: "pass",
-  detail: "the account has an authenticator: the attacker reaches the code step and no further",
+  detail: "the account has a second factor: the attacker reaches the code step and no further",
 };
 
 export type Storage = pw.StorageScheme;
@@ -355,21 +354,23 @@ export function signInWithPassword(
       status: "pass",
       checks: [{ id: "match", label: "Password matches", status: "pass", detail: `${STORAGE_LABEL[a.account.storage]}, ${a.ms.toFixed(0)} ms` }],
     });
-    const ticket = await startSecondFactor(i.runId, a.account.username);
-    if (ticket) {
+    const second = await startSecondFactor(i.runId, a.account.username);
+    if (second) {
+      const asks = second.factors.map((f) => (f === "totp" ? "a code from the authenticator app" : "a texted code")).join(", or ");
       emit({
         runId: i.runId,
         from: "app",
         to: "browser",
         kind: "response",
-        label: "200: password right; now a code from the authenticator app",
+        label: `200: password right; now ${asks}`,
         status: "pass",
         payload: {
           "Set-Cookie": `${config.session.mfaCookie} (HttpOnly; ${config.session.mfaSeconds / 60} minutes): proves the password step, and nothing more`,
           session: "none yet: a password alone isn't enough for this account",
+          accepts: second.factors,
         },
       });
-      return { mfaRequired: true as const, user: a.account.username, ticket };
+      return { mfaRequired: true as const, user: a.account.username, factors: second.factors, ticket: second.ticket };
     }
     const session = await startSession({ method: "password", subject: a.account.username, verifiedPerson: false, account: accountKey(i.runId, a.account.username) });
     recordSignIn("password", "success", (Date.now() - startedAt) / 1000);

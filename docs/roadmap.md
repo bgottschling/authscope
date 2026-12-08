@@ -47,8 +47,9 @@ attacks that work against it and the checks that stop them.
 - [x] Email sign-in codes and magic links over real SMTP to the lab's mail catcher, read in each run's own inbox; the SMTP conversation drawn step by step
 - [x] Their weak spots: no limit on code guesses or new codes (EMAIL-01), links that sign in on GET, which mail scanners use up (EMAIL-02), links any browser can use, so an attacker's own link signs you in as them (EMAIL-03)
 - [x] Password reset: the link built from the Host header (RESET-01), links that work twice or for days (RESET-02), sessions that survive the reset (RESET-03), and a reset form that names real accounts by its answers or its timing (PW-05)
-- [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
-- [x] Phishing relay, illustrated: a scripted walk-through on the diagram of a look-alike page relaying a password and a one-time code (authenticator or email) in real time, and the same relay getting nothing from a passkey. No page is built and nothing is sent; the passkey sign-in's phishing toggle runs the real origin check
+- [x] SMS codes over a simulated phone network: add a phone (a made-up 555-01xx number), confirm it by code, and sign in with a password and a texted code that carries an origin-bound last line (WebOTP); texts land on a phone drawn in the page
+- [x] SMS's weak spots: a SIM swap the app doesn't ask the carrier about (SMS-01), "text me instead" undoing an authenticator app (SMS-02), texts with no send limit, which run up the bill and flood the phone (SMS-03), and why NIST SP 800-63B-4 calls the phone network restricted
+- [x] Phishing relay, illustrated: a scripted walk-through on the diagram of a look-alike page relaying a password and a one-time code (authenticator, SMS or email) in real time, and the same relay getting nothing from a passkey. No page is built and nothing is sent; the passkey sign-in's phishing toggle runs the real origin check
 - [x] Account enumeration through sign-in messages, timing and 429s, and sign-up's "taken" (PW-05)
 
 **SAML 2.0**

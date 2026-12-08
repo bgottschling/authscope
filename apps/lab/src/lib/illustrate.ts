@@ -12,8 +12,8 @@ import { config } from "./config";
 import { emit } from "./events";
 import { step } from "./telemetry";
 
-export type RelayFactor = "totp" | "email-code" | "passkey";
-export const RELAY_FACTORS: readonly RelayFactor[] = ["totp", "email-code", "passkey"];
+export type RelayFactor = "totp" | "sms" | "email-code" | "passkey";
+export const RELAY_FACTORS: readonly RelayFactor[] = ["totp", "sms", "email-code", "passkey"];
 
 /** A reserved example domain: it can't belong to anyone. */
 const LOOK_ALIKE = "authscope-login.example";
@@ -106,7 +106,10 @@ export function illustrateRelay(runId: string, factor: RelayFactor) {
     }
 
     const viaEmail = factor === "email-code";
-    const code = viaEmail ? "730 418" : "482 913";
+    const viaText = factor === "sms";
+    const code = viaEmail ? "730 418" : viaText ? "215 607" : "482 913";
+    const kind = viaEmail ? "an emailed code" : viaText ? "a texted code" : "an authenticator code";
+    const lifetime = viaEmail ? "10 minutes" : viaText ? "5 minutes" : "30 seconds";
     await say("browser", "attacker", "The user types username and password into the look-alike page", {
       status: "warn",
       payload: { password: "•••••••• (the attacker now has it)" },
@@ -114,7 +117,7 @@ export function illustrateRelay(runId: string, factor: RelayFactor) {
     await say("attacker", "app", "The relay sends them to the real site from its own server", {
       payload: { asIf: "it were the user's browser: same fields, same order" },
     });
-    await say("app", "attacker", viaEmail ? "200: password right; a code is on its way by email" : "200: password right; now a code from the authenticator app", {
+    await say("app", "attacker", viaEmail ? "200: password right; a code is on its way by email" : viaText ? "200: password right; a code is on its way by text" : "200: password right; now a code from the authenticator app", {
       kind: "response",
       payload: { realSiteSees: "a right password, from an ordinary-looking client" },
     });
@@ -122,16 +125,19 @@ export function illustrateRelay(runId: string, factor: RelayFactor) {
     if (viaEmail) {
       await say("app", "mail", "The real site emails the code to the real user", { payload: { code } });
       await say("mail", "browser", `The user reads ${code} in their inbox`, { kind: "response" });
+    } else if (viaText) {
+      await say("app", "carrier", "The real site texts the code to the real user's phone", { payload: { code, lastLine: "an origin-bound @site #code line helps autofill, not a person typing" } });
+      await say("carrier", "browser", `The user reads ${code} on their phone`, { kind: "response" });
     } else {
       await say("authenticator", "browser", `The phone shows ${code}`, { kind: "response" });
     }
     await say("browser", "attacker", `The user types ${code} into the look-alike page`, { status: "warn" });
-    await say("attacker", "app", `The relay sends ${code} at once, well inside its ${viaEmail ? "10 minutes" : "30 seconds"}`);
+    await say("attacker", "app", `The relay sends ${code} at once, well inside its ${lifetime}`);
     await say("app", "attacker", "Signed in: Set-Cookie: session, delivered to the attacker", {
       kind: "response",
       status: "fail",
       checks: [
-        PHISHABLE(viaEmail ? "an emailed code" : "an authenticator code", viaEmail ? "10 minutes" : "30 seconds"),
+        PHISHABLE(kind, lifetime),
         {
           id: "replay",
           label: "A code works only once",
@@ -153,6 +159,6 @@ export function illustrateRelay(runId: string, factor: RelayFactor) {
         resistance: PHISHING_RESISTANCE,
       },
     });
-    return { factor, takenOver: true, steps: viaEmail ? 12 : 11 };
+    return { factor, takenOver: true, steps: viaEmail || viaText ? 12 : 11 };
   });
 }

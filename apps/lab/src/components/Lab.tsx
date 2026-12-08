@@ -7,16 +7,18 @@ import { Inspector } from "./Inspector";
 import { SequenceDiagram } from "./SequenceDiagram";
 import { Toggle } from "./Toggle";
 import { EmailSection } from "./Email";
+import { SmsSection } from "./Sms";
 import { TotpSection } from "./Totp";
 
 type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbound";
 type Storage = "argon2id" | "sha256" | "plain";
 
 type PasswordAttack = "leak" | "guess" | "stuff" | "spray" | "enumerate";
-type RelayFactor = "totp" | "email-code" | "passkey";
+type RelayFactor = "totp" | "sms" | "email-code" | "passkey";
 
 const RELAY_CHOICES: readonly (readonly [RelayFactor, string])[] = [
   ["totp", "Password and an authenticator code"],
+  ["sms", "Password and a texted code"],
   ["email-code", "Password and an emailed code"],
   ["passkey", "A passkey"],
 ];
@@ -81,6 +83,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     attack: "leak",
   });
   const [mfaPending, setMfaPending] = useState(false);
+  const [mfaFactors, setMfaFactors] = useState<string[]>([]);
   const [relay, setRelay] = useState<RelayFactor>("totp");
   const seen = useRef(new Set<string>());
   const oidcIntent = useRef<"signin" | "register">("signin");
@@ -220,9 +223,12 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
 
   const pwSignIn = () =>
     run("pw-login", async () => {
-      const r = await api<{ user: string; mfaRequired?: boolean }>("/api/password/login", { runId, username: pw.username, password: pw.password, leaky: pw.leaky });
+      const r = await api<{ user: string; mfaRequired?: boolean; factors?: string[] }>("/api/password/login", { runId, username: pw.username, password: pw.password, leaky: pw.leaky });
       setMfaPending(!!r.mfaRequired);
-      return r.mfaRequired ? `Password right for ${r.user}. Now the code from the authenticator app.` : `Signed in as ${r.user} with a password.`;
+      setMfaFactors(r.factors ?? []);
+      if (!r.mfaRequired) return `Signed in as ${r.user} with a password.`;
+      const asks = (r.factors ?? []).map((f) => (f === "totp" ? "the code from the authenticator app" : "a texted code")).join(", or ");
+      return `Password right for ${r.user}. Now ${asks}.`;
     });
 
   const pwAttack = () =>
@@ -282,7 +288,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       <header className="topbar">
         <div>
           <h1>AuthScope</h1>
-          <p>Real passkey, OIDC, password, authenticator-code and email sign-ins, drawn step by step.</p>
+          <p>Real passkey, OIDC, password, authenticator-code, SMS and email sign-ins, drawn step by step.</p>
         </div>
         <div className="session-chip" data-signed-in={session.signedIn}>
           {session.signedIn ? (
@@ -405,7 +411,20 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
             runId={runId}
             username={pw.username}
             signedInAs={session.signedIn ? session : undefined}
-            mfaPending={mfaPending}
+            mfaPending={mfaPending && mfaFactors.includes("totp")}
+            setMfaPending={setMfaPending}
+            busy={busy}
+            disabled={disabled}
+            run={run}
+            api={api}
+            local={local}
+          />
+
+          <SmsSection
+            runId={runId}
+            username={pw.username}
+            signedInAs={session.signedIn ? session : undefined}
+            mfaPending={mfaPending && mfaFactors.includes("sms")}
             setMfaPending={setMfaPending}
             busy={busy}
             disabled={disabled}

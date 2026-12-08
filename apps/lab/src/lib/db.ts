@@ -218,6 +218,45 @@ const MIGRATIONS: { id: string; sql: string }[] = [
       create index email_tokens_expires_at on email_tokens (expires_at);
     `,
   },
+  {
+    // Texted codes, over a simulated phone network: nothing is really sent.
+    // Every number is from 555-0100 to 555-0199, reserved for fiction, and
+    // the "SIM" can be moved to the attacker, which is what a SIM swap does.
+    id: "0006_sms",
+    sql: `
+      create table sms_factors (
+        run_id         text not null,
+        username_key   text not null,
+        phone          text not null,
+        sim_holder     text not null default 'user' check (sim_holder in ('user', 'attacker')),
+        sim_changed_at timestamptz,
+        confirmed_at   timestamptz,
+        created_at     timestamptz not null default now(),
+        primary key (run_id, username_key),
+        foreign key (run_id, username_key) references password_accounts (run_id, username_key) on delete cascade
+      );
+
+      -- What the simulated network delivered, and to whose SIM.
+      create table sms_messages (
+        id           bigserial primary key,
+        run_id       text not null,
+        username_key text not null,
+        phone        text not null,
+        delivered_to text not null check (delivered_to in ('user', 'attacker')),
+        body         text not null,
+        created_at   timestamptz not null default now()
+      );
+      create index sms_messages_account on sms_messages (run_id, username_key, created_at desc);
+
+      -- Texted codes share the table of emailed ones.
+      alter table email_tokens drop constraint email_tokens_purpose_check;
+      alter table email_tokens add constraint email_tokens_purpose_check check (purpose in ('code', 'link', 'reset', 'sms'));
+
+      alter table sessions drop constraint sessions_method_check;
+      alter table sessions add constraint sessions_method_check
+        check (method in ('passkey', 'oidc', 'password', 'password+totp', 'password+sms', 'email-code', 'magic-link'));
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */
@@ -272,6 +311,7 @@ export async function sweep(now = Date.now()) {
   await sql`delete from password_accounts where created_at < now() - interval '1 day'`;
   await sql`delete from mfa_tickets where expires_at < now()`;
   await sql`delete from email_tokens where expires_at < now() - interval '1 day'`;
+  await sql`delete from sms_messages where created_at < now() - interval '1 day'`;
 }
 
 /** For the readiness probe: the database answers and the schema is current. */

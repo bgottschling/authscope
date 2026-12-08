@@ -12,6 +12,7 @@
     "./password": "./src/password/index.ts",
     "./otp": "./src/otp/index.ts",
     "./email": "./src/email/index.ts",
+    "./sms": "./src/sms/index.ts",
     "./saml": "./src/saml/index.ts",
     "./util": "./src/util/index.ts",
     "./testing": "./src/testing/index.ts"

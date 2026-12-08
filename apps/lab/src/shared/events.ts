@@ -1,6 +1,6 @@
 import type { Check } from "@authscope/engine";
 
-export type Actor = "browser" | "authenticator" | "app" | "database" | "mail" | "idp" | "verifier" | "attacker";
+export type Actor = "browser" | "authenticator" | "app" | "database" | "mail" | "carrier" | "idp" | "verifier" | "attacker";
 
 export const ACTORS: { id: Actor; label: string }[] = [
   { id: "browser", label: "Browser" },
@@ -8,6 +8,7 @@ export const ACTORS: { id: Actor; label: string }[] = [
   { id: "app", label: "AuthScope app" },
   { id: "database", label: "Lab database" },
   { id: "mail", label: "Mail server" },
+  { id: "carrier", label: "Phone network" },
   { id: "idp", label: "Keycloak" },
   { id: "verifier", label: "Mock verifier" },
   { id: "attacker", label: "Attacker" },
