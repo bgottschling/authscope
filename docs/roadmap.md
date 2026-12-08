@@ -48,7 +48,7 @@ attacks that work against it and the checks that stop them.
 - [x] Their weak spots: no limit on code guesses or new codes (EMAIL-01), links that sign in on GET, which mail scanners use up (EMAIL-02), links any browser can use, so an attacker's own link signs you in as them (EMAIL-03)
 - [x] Password reset: the link built from the Host header (RESET-01), links that work twice or for days (RESET-02), sessions that survive the reset (RESET-03), and a reset form that names real accounts by its answers or its timing (PW-05)
 - [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
-- [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey
+- [x] Phishing relay, illustrated: a scripted walk-through on the diagram of a look-alike page relaying a password and a one-time code (authenticator or email) in real time, and the same relay getting nothing from a passkey. No page is built and nothing is sent; the passkey sign-in's phishing toggle runs the real origin check
 - [x] Account enumeration through sign-in messages, timing and 429s, and sign-up's "taken" (PW-05)
 
 **SAML 2.0**

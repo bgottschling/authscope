@@ -13,6 +13,13 @@ type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbou
 type Storage = "argon2id" | "sha256" | "plain";
 
 type PasswordAttack = "leak" | "guess" | "stuff" | "spray" | "enumerate";
+type RelayFactor = "totp" | "email-code" | "passkey";
+
+const RELAY_CHOICES: readonly (readonly [RelayFactor, string])[] = [
+  ["totp", "Password and an authenticator code"],
+  ["email-code", "Password and an emailed code"],
+  ["passkey", "A passkey"],
+];
 
 const PASSWORD_ATTACKS: readonly (readonly [PasswordAttack, string])[] = [
   ["leak", "Leak the table and crack it offline"],
@@ -74,6 +81,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     attack: "leak",
   });
   const [mfaPending, setMfaPending] = useState(false);
+  const [relay, setRelay] = useState<RelayFactor>("totp");
   const seen = useRef(new Set<string>());
   const oidcIntent = useRef<"signin" | "register">("signin");
 
@@ -238,6 +246,14 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       return (lost.length ? `Accounts taken over: ${lost.join(", ")}.` : "No account fell.") + saved;
     });
 
+  const playRelay = () =>
+    run("relay", async () => {
+      const r = await api<{ takenOver: boolean }>("/api/illustrate/relay", { runId, factor: relay });
+      return r.takenOver
+        ? "In the illustration, the relay got the session: a one-time code doesn't know which site it was typed into."
+        : "In the illustration, the relay got nothing: a passkey only works for the site it was made for.";
+    });
+
   const verify = () => run("verify", async () => {
     await api("/api/verifier", { runId, attack: attackOf("verify") || undefined });
     return "Claim issued. Sign in with your passkey to see the binding check.";
@@ -399,6 +415,24 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
           />
 
           <EmailSection runId={runId} username={pw.username} busy={busy} disabled={disabled} run={run} api={api} local={local} />
+
+          <section className="flow">
+            <h2>Phishing relay (illustrated)</h2>
+            <p className="hint">
+              A scripted walk-through, drawn on the diagram: a look-alike page passes what you type to the real site in real time. No page is built and
+              nothing is sent. The passkey sign-in&apos;s phishing toggle runs the real origin check.
+            </p>
+            <div className="radio" role="radiogroup" aria-label="What the user signs in with">
+              {RELAY_CHOICES.map(([v, l]) => (
+                <label key={v}>
+                  <input type="radio" name="relay-factor" checked={relay === v} onChange={() => setRelay(v)} /> {l}
+                </label>
+              ))}
+            </div>
+            <button onClick={playRelay} disabled={disabled}>
+              {busy === "relay" ? "Playing…" : "Play the illustration"}
+            </button>
+          </section>
 
           <section className="flow">
             <h2>Verified identity (mock)</h2>
