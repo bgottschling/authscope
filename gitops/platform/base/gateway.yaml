@@ -65,7 +65,7 @@ spec:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: In
-                values: [authscope, keycloak, argocd, observability]
+                values: [authscope, keycloak, argocd, observability, mail]
     - name: http
       protocol: HTTP
       port: 80

@@ -20,10 +20,10 @@ export async function GET(req: NextRequest) {
   if (!pending) {
     return popupPage("Unknown or expired state", "This callback doesn't match a sign-in this app started (OIDC-02). Start again from the lab.", false);
   }
-  const { runId, attack } = pending;
+  const { runId, attack, intent } = pending;
   const startedAt = pending.createdAt;
 
-  return step("oidc.callback", { "authscope.run": runId, "authscope.attack": attack ?? "none" }, async () => {
+  return step("oidc.callback", { "authscope.run": runId, "authscope.attack": attack ?? "none", "authscope.intent": intent }, async () => {
     const error = params.get("error");
     const code = params.get("code") ?? "";
     emit({
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       from: "idp",
       to: "browser",
       kind: "response",
-      label: error ? `302 back with error=${error}` : "302 back to the app with a one-time code",
+      label: error ? `302 back with error=${error}` : intent === "register" ? "Account created and email confirmed: 302 back with a one-time code" : "302 back to the app with a one-time code",
       status: error ? "fail" : "info",
       payload: error ? { error, error_description: params.get("error_description") } : { code: util.mask(code, 6), state, iss: params.get("iss") ?? undefined },
     });
@@ -163,11 +163,25 @@ export async function GET(req: NextRequest) {
       return popupPage("ID token rejected", "The ID token failed validation; see the inspector.", false, runId);
     }
 
-    const res = NextResponse.json({});
     const claims = decoded.payload;
+    // The lab keys OIDC sessions on iss + sub and only shows the email, so an
+    // unverified one is a warning here; an app that links accounts by email must fail it.
+    const accountChecks = oidc.checkAccountClaims(claims);
+    emit({
+      runId,
+      from: "app",
+      to: "app",
+      kind: "note",
+      label: "Maps the token to an account",
+      status: status(accountChecks),
+      checks: accountChecks,
+      payload: { sub: claims.sub, email: claims.email, email_verified: claims.email_verified, preferred_username: claims.preferred_username },
+    });
+
+    const res = NextResponse.json({});
     const session = await createSession(res, { method: "oidc", subject: String(claims.preferred_username ?? claims.sub), verifiedPerson: false, idTokenClaims: claims });
     recordSignIn("oidc", "success", (Date.now() - startedAt) / 1000, attack);
     emit({ runId, from: "app", to: "browser", kind: "response", label: `Signed in as ${session.subject} (Set-Cookie: session)`, status: "pass", payload: describeSession(session) });
-    return popupPage("Signed in", `Signed in as ${session.subject}. Back to the lab.`, true, runId, res.headers);
+    return popupPage(intent === "register" ? "Account created" : "Signed in", `${intent === "register" ? "Account created. " : ""}Signed in as ${session.subject}. Back to the lab.`, true, runId, res.headers);
   });
 }

@@ -1,0 +1,71 @@
+# Roadmap
+
+What AuthScope covers, by track rather than by date. It started from the weekend
+schedule in the AuthScope Build Plan doc and has since outgrown it. Order within
+a track is the order the work happens in.
+
+## Done
+
+**Platform**
+- [x] Terraform kind cluster; Argo CD app of apps, ordered by sync wave
+- [x] Envoy Gateway, cert-manager (an intermediate CA under your mkcert root), Sealed Secrets
+- [x] OPA Gatekeeper: no privileged containers, limits required, with a proof script
+- [x] Keycloak with its operator: an OIDC client that requires PKCE (S256), passkeys on
+- [x] A fresh `terraform apply` plus one Argo CD sync rebuilds everything
+
+**The lab and its pipeline**
+- [x] Shared engine (`packages/engine`): passkey and OIDC checks, each tied to a rule ID, with unit tests
+- [x] Passkey registration, sign-in and step-up, and OIDC with PKCE against Keycloak, drawn live step by step
+- [x] Attack toggles: PK-01, PK-03 to PK-07; OIDC-01 to OIDC-03, OIDC-05 to OIDC-07, OIDC-11
+- [x] Mock verifier: a signed "verified person" claim bound to one passkey
+- [x] Helm chart, GitHub Actions (tests, Trivy gate, GHCR with SBOM and provenance), deploy by commit
+
+**Telemetry and reliability**
+- [x] OpenTelemetry: traces to Tempo, metrics to Prometheus
+- [x] Synthetic prober: a returning passkey user and the OIDC redirect, every 15 seconds
+- [x] Two SLOs (99% of sign-ins succeed, 95% finish within 5 seconds), burn-rate alerts, a dashboard and a [runbook](runbooks/signin-slo.md)
+- [x] Lab state in Postgres, so passkeys and sessions survive restarts and deploys ([decision](decisions/0001-lab-state-in-postgres.md))
+
+## Sign-in methods
+
+Every method gets both halves, registration and sign-in, drawn live, with the
+attacks that work against it and the checks that stop them.
+
+**OIDC sign-up**
+- [ ] Keycloak self-registration, started from the lab with `prompt=create`
+- [ ] Email verification through a mail catcher in the cluster; the `email_verified` claim and why an app must check it before trusting an email
+- [ ] Password policy shown and explained (length over composition rules, as NIST SP 800-63B recommends)
+
+**Before passkeys: the older methods**
+- [ ] Passwords: how they're stored (plain text, a fast hash, Argon2id) and what a database leak gives away for each
+- [ ] Attacks: credential stuffing, password spraying, brute force, and the defenses (rate limits, lockout, breached-password checks)
+- [ ] TOTP authenticator apps: enrollment by QR code, the shared secret, clock drift
+- [ ] Email codes and magic links, delivered to the lab's inbox
+- [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
+- [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey
+- [ ] Account enumeration through sign-in, sign-up and reset messages
+
+**SAML 2.0**
+- [ ] SAML in the shared engine: decode, verify signatures, check conditions
+- [ ] Keycloak as the SAML IdP; the lab as the service provider, SP- and IdP-initiated
+- [ ] Attacks: signature wrapping (XSW), an unsigned assertion, comment injection in NameID, replay, wrong audience or recipient, an expired assertion, XXE
+
+## Reliability
+- [ ] A deliberate break, caught by the alerts, with a postmortem
+- [ ] One-command setup (`scripts/up.sh`)
+- [ ] Backups for the lab's Postgres
+
+## Experience
+- [ ] A visual direction for the lab, agreed before building it
+- [ ] Redesign the lab around it: layout, the live diagram, check results, mobile
+- [ ] README with a demo GIF
+
+## The public lab at gottschling.dev
+- [ ] Sandboxes: each visitor gets their own runs, users and inbox, with quotas and cleanup
+- [ ] Production platform: Let's Encrypt over Cloudflare DNS, secrets that never leave the provider, Cloudflare Access in front of admin UIs
+- [ ] Low-cost hosting: static parts on Cloudflare Pages, the live lab on a small ARM VM with k3s
+
+## Tools
+- [ ] Inspector site: paste a SAML response, a JWT or a WebAuthn payload and see the same checks
+- [ ] DevTools extension (WXT): the same checks on any site's sign-in traffic
+- [ ] Stretch: a kubebuilder operator for lab sandboxes

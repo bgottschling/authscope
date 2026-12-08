@@ -105,6 +105,14 @@ const MIGRATIONS: { id: string; sql: string }[] = [
       );
     `,
   },
+  {
+    // Sign-up through the IdP (prompt=create) as well as sign-in.
+    id: "0002_oidc_intent",
+    sql: `
+      alter table oidc_requests
+        add column intent text not null default 'signin' check (intent in ('signin', 'register'));
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */

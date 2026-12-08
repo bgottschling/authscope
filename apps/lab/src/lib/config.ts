@@ -20,6 +20,8 @@ export const config = {
     /** A sensitive action needs a passkey check this recent. */
     stepUpSeconds: 2 * 60,
   },
+  /** The lab's mail catcher, where Keycloak's verification emails land. */
+  mailUrl: process.env.MAIL_URL ?? "https://mail.authscope.localtest.me",
   /** Look-alike origin the phishing toggle pretends the browser recorded. */
   phishingOrigin: `${publicUrl.protocol}//${publicUrl.hostname.replace(/^([^.]+)/, "$1-login")}${publicUrl.port ? `:${publicUrl.port}` : ""}`,
 };

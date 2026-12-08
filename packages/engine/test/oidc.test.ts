@@ -1,6 +1,6 @@
 import { SignJWT, exportJWK, generateKeyPair, type JSONWebKeySet } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkAuthorizeRequest, checkIdToken, checkPkcePair, parseAuthorizeUrl, pkceChallengeFor } from "../src/oidc/index";
+import { checkAccountClaims, checkAuthorizeRequest, checkIdToken, checkPkcePair, parseAuthorizeUrl, pkceChallengeFor } from "../src/oidc/index";
 
 const ISSUER = "https://idp.authscope.localtest.me/realms/authscope";
 const CLIENT = "authscope-lab";
@@ -88,5 +88,25 @@ describe("authorization request checks", () => {
     expect(await pkceChallengeFor(verifier)).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
     expect((await checkPkcePair(verifier, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")).status).toBe("pass");
     expect((await checkPkcePair(undefined, "x")).status).toBe("fail");
+  });
+});
+
+describe("account claims", () => {
+  const base = { iss: ISSUER, sub: "user-1" };
+
+  it("keys the account on iss + sub", () => {
+    expect(status(checkAccountClaims(base), "account-key")).toBe("pass");
+    expect(status(checkAccountClaims({ iss: ISSUER }), "account-key")).toBe("fail");
+  });
+
+  it("trusts an email only when the IdP verified it (OIDC-12)", () => {
+    expect(status(checkAccountClaims({ ...base, email: "a@example.com", email_verified: true }), "email-verified")).toBe("pass");
+    expect(status(checkAccountClaims({ ...base, email: "a@example.com", email_verified: false }), "email-verified")).toBe("warn");
+    const linking = checkAccountClaims({ ...base, email: "a@example.com" }, { linksByEmail: true });
+    expect(linking.find((c) => c.id === "email-verified")).toMatchObject({ status: "fail", ruleId: "OIDC-12" });
+  });
+
+  it("skips the email check when there's no email claim", () => {
+    expect(status(checkAccountClaims(base), "email-verified")).toBe("skip");
   });
 });

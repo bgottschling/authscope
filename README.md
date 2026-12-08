@@ -6,7 +6,7 @@ request travels. It runs on a Kubernetes platform built from scratch with
 Terraform, Argo CD, Envoy Gateway, cert-manager, Sealed Secrets, OPA Gatekeeper
 and OpenTelemetry.
 
-> Work in progress. See [docs/build-plan.md](docs/build-plan.md) for what's done.
+> Work in progress. See the [roadmap](docs/roadmap.md) for what's done and what's next.
 
 ## Layout
 

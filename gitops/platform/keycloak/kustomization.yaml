@@ -6,5 +6,12 @@ resources:
   - sealed-realm-secrets.yaml
   - postgres.yaml
   - keycloak.yaml
-  - realm-authscope.yaml
   - httproute.yaml
+  - realm-config.yaml
+
+# The realm's settings. The generated name carries a content hash, so a change
+# to a realm file is a change to the app, which syncs and reruns realm-config.
+configMapGenerator:
+  - name: realm-config
+    files:
+      - realm/authscope.yaml

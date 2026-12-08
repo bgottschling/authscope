@@ -1,0 +1,78 @@
+# The "authscope" realm, applied by keycloak-config-cli on every Argo CD sync
+# (realm-config.yaml). Unlike a KeycloakRealmImport, which only ever creates a
+# realm, this also updates it: change a setting here and the next sync applies it.
+# $(env:...) values come from the sealed realm-secrets Secret.
+realm: authscope
+displayName: AuthScope lab
+enabled: true
+sslRequired: external
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+bruteForceProtected: true
+
+# Self-service sign-up: open the registration page directly with prompt=create.
+# A new account must confirm its email before it can sign in, so the ID token's
+# email_verified claim is true for every account that reaches the lab.
+registrationAllowed: true
+registrationEmailAsUsername: false
+verifyEmail: true
+resetPasswordAllowed: true
+# Length over composition rules (NIST SP 800-63B): long passphrases pass,
+# "Password1!" style rules aren't required. Not the username, not the email.
+passwordPolicy: length(12) and maxLength(128) and notUsername and notEmail
+
+# Mail goes to the lab's mail catcher inside the cluster, never out.
+smtpServer:
+  host: mailpit.mail.svc.cluster.local
+  port: "1025"
+  from: no-reply@authscope.localtest.me
+  fromDisplayName: AuthScope lab IdP
+  auth: "false"
+  ssl: "false"
+  starttls: "false"
+
+# Short lifetimes keep the stolen-token window small.
+accessTokenLifespan: 300
+ssoSessionIdleTimeout: 1800
+ssoSessionMaxLifespan: 36000
+
+# Passkeys: sign in from the username field or the "Sign in with passkey" button.
+webAuthnPolicyPasswordlessPasskeysEnabled: true
+webAuthnPolicyPasswordlessRpEntityName: AuthScope lab IdP
+webAuthnPolicyPasswordlessUserVerificationRequirement: required
+webAuthnPolicyPasswordlessResidentKey: Required
+webAuthnPolicyPasswordlessSignatureAlgorithms: [ES256, RS256]
+
+clients:
+  - clientId: authscope-lab
+    name: AuthScope lab
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:CLIENT_SECRET)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    redirectUris:
+      - https://authscope.localtest.me/api/oidc/callback
+      - http://localhost:3000/api/oidc/callback
+    webOrigins:
+      - https://authscope.localtest.me
+      - http://localhost:3000
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://authscope.localtest.me/*##http://localhost:3000/*
+
+users:
+  - username: demo
+    email: demo@authscope.localtest.me
+    emailVerified: true
+    firstName: Demo
+    lastName: User
+    enabled: true
+    credentials:
+      - type: password
+        value: $(env:DEMO_PASSWORD)
+        temporary: false

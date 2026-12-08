@@ -1,0 +1,78 @@
+# The lab's mail catcher: Keycloak's verification emails, and later the lab's
+# own codes and magic links, are delivered here and never leave the cluster.
+# SMTP on 1025 inside the cluster; the inbox at https://mail.authscope.localtest.me.
+# Messages are kept in memory, at most 500: a restart empties the inbox.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+spec:
+  selector:
+    app.kubernetes.io/name: mailpit
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.34.1
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          env:
+            - name: MP_MAX_MESSAGES
+              value: "500"
+            - name: MP_UI_BIND_ADDR
+              value: 0.0.0.0:8025
+            - name: MP_SMTP_BIND_ADDR
+              value: 0.0.0.0:1025
+            # Mailpit checks for updates and can fetch remote images in messages: neither is needed.
+            - name: MP_DISABLE_VERSION_CHECK
+              value: "true"
+            - name: MP_BLOCK_REMOTE_CSS_AND_FONTS
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }

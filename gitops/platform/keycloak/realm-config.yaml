@@ -1,0 +1,71 @@
+# Applies realm/*.yaml with keycloak-config-cli after every sync of this app.
+# It creates the realm on a new cluster and updates it on an existing one; it
+# only deletes clients, roles and flows it created itself, and never users, so
+# accounts people registered survive.
+#
+# It signs in as the operator's bootstrap admin (keycloak-initial-admin). Fine
+# for the lab; production would give it a client with only realm-management
+# roles. Changes made by hand in the admin console are kept until the next sync
+# overwrites the settings named here.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: realm-config
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: keycloak-config-cli
+          image: adorsys/keycloak-config-cli:6.6.0-26.8.1
+          env:
+            - name: KEYCLOAK_URL
+              value: http://keycloak-service:8080
+            - name: KEYCLOAK_USER
+              valueFrom: { secretKeyRef: { name: keycloak-initial-admin, key: username } }
+            - name: KEYCLOAK_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-initial-admin, key: password } }
+            # On a new cluster Keycloak may still be starting: wait for it.
+            - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
+              value: "true"
+            - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
+              value: 300s
+            - name: IMPORT_FILES_LOCATIONS
+              value: file:/config/*.yaml
+            - name: IMPORT_VARSUBSTITUTION_ENABLED
+              value: "true"
+            - name: CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: realm-secrets, key: client-secret } }
+            - name: DEMO_PASSWORD
+              valueFrom: { secretKeyRef: { name: realm-secrets, key: demo-password } }
+            - name: JAVA_OPTS
+              value: -XX:MaxRAMPercentage=70
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: realm-config
+        - name: tmp
+          emptyDir: { sizeLimit: 128Mi }

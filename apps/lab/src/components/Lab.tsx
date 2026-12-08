@@ -34,7 +34,7 @@ async function api<T>(path: string, body?: unknown, method = "POST"): Promise<T>
   return data;
 }
 
-export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: string; phishingOrigin: string }) {
+export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; origin: string; phishingOrigin: string; mailUrl: string }) {
   const [runId, setRunId] = useState<string>("");
   const [events, setEvents] = useState<FlowEvent[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -45,6 +45,7 @@ export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: st
   const [session, setSession] = useState<SessionInfo>({ signedIn: false });
   const [supported, setSupported] = useState(true);
   const seen = useRef(new Set<string>());
+  const oidcIntent = useRef<"signin" | "register">("signin");
 
   useEffect(() => {
     const saved = sessionStorage.getItem("authscope-run");
@@ -90,7 +91,12 @@ export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: st
     const onMessage = (m: MessageEvent) => {
       if (m.origin !== window.location.origin || m.data?.type !== "authscope:oidc-done") return;
       setBusy(undefined);
-      setMessage(m.data.ok ? { tone: "ok", text: "OIDC sign-in finished." } : { tone: "error", text: "OIDC sign-in stopped; see the diagram." });
+      const signUp = oidcIntent.current === "register";
+      setMessage(
+        m.data.ok
+          ? { tone: "ok", text: signUp ? "Account created at Keycloak, and signed in." : "OIDC sign-in finished." }
+          : { tone: "error", text: `OIDC ${signUp ? "sign-up" : "sign-in"} stopped; see the diagram.` },
+      );
       void refreshSession();
     };
     window.addEventListener("message", onMessage);
@@ -140,11 +146,13 @@ export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: st
       return stepUp ? "Step-up passed." : `Signed in as ${r.user}${r.verifiedPerson ? ", a verified person" : ""}.`;
     });
 
-  const oidc = () => {
-    setBusy("oidc");
+  const oidc = (intent: "signin" | "register" = "signin") => {
+    setBusy(intent === "register" ? "oidc-register" : "oidc");
     setMessage(undefined);
-    const a = attackOf("oidc");
-    const w = window.open(`/api/oidc/start?run=${encodeURIComponent(runId)}${a ? `&attack=${a}` : ""}`, "authscope-oidc", "popup,width=520,height=720");
+    oidcIntent.current = intent;
+    const a = intent === "signin" ? attackOf("oidc") : "";
+    const query = `run=${encodeURIComponent(runId)}${a ? `&attack=${a}` : ""}${intent === "register" ? "&intent=register" : ""}`;
+    const w = window.open(`/api/oidc/start?${query}`, "authscope-oidc", "popup,width=520,height=760");
     if (!w) {
       setBusy(undefined);
       setMessage({ tone: "error", text: "The pop-up was blocked. Allow pop-ups for this site." });
@@ -153,7 +161,7 @@ export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: st
     const timer = setInterval(() => {
       if (w.closed) {
         clearInterval(timer);
-        setBusy((b) => (b === "oidc" ? undefined : b));
+        setBusy((b) => (b === "oidc" || b === "oidc-register" ? undefined : b));
         void refreshSession();
       }
     }, 500);
@@ -236,9 +244,21 @@ export function Lab({ rpId, origin, phishingOrigin }: { rpId: string; origin: st
                 </label>
               ))}
             </div>
-            <button onClick={oidc} disabled={disabled}>
-              {busy === "oidc" ? "Waiting for the pop-up…" : "Sign in with Keycloak"}
-            </button>
+            <div className="button-row">
+              <button onClick={() => oidc("signin")} disabled={disabled}>
+                {busy === "oidc" ? "Waiting for the pop-up…" : "Sign in with Keycloak"}
+              </button>
+              <button onClick={() => oidc("register")} disabled={disabled}>
+                {busy === "oidc-register" ? "Waiting for the pop-up…" : "Create an account"}
+              </button>
+            </div>
+            <p className="hint">
+              Sign-up opens Keycloak&apos;s form (<code>prompt=create</code>) and emails a confirmation link to the{" "}
+              <a href={mailUrl} target="_blank" rel="noreferrer">
+                lab inbox
+              </a>
+              .
+            </p>
           </section>
 
           <section className="flow">

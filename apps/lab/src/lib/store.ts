@@ -62,6 +62,8 @@ export interface PendingOidc {
   nonce: string;
   codeVerifier: string;
   codeChallenge: string;
+  /** "register" opened Keycloak's sign-up page (prompt=create). */
+  intent: "signin" | "register";
   attack?: string;
   createdAt: number;
   expiresAt: number;
@@ -253,8 +255,8 @@ export async function markUserVerified(idHash: string, at = Date.now()): Promise
 export async function saveOidcRequest(p: Omit<PendingOidc, "createdAt">): Promise<void> {
   await ready();
   await sql`
-    insert into oidc_requests (state, run_id, nonce, code_verifier, code_challenge, attack, expires_at)
-    values (${p.state}, ${p.runId}, ${p.nonce}, ${p.codeVerifier}, ${p.codeChallenge}, ${p.attack ?? null}, ${new Date(p.expiresAt)})`;
+    insert into oidc_requests (state, run_id, nonce, code_verifier, code_challenge, intent, attack, expires_at)
+    values (${p.state}, ${p.runId}, ${p.nonce}, ${p.codeVerifier}, ${p.codeChallenge}, ${p.intent}, ${p.attack ?? null}, ${new Date(p.expiresAt)})`;
 }
 
 /** Reads and deletes the request in one step: a state works for one callback only. */
@@ -268,6 +270,7 @@ export async function takeOidcRequest(state: string): Promise<PendingOidc | unde
     nonce: r.nonce,
     codeVerifier: r.code_verifier,
     codeChallenge: r.code_challenge,
+    intent: r.intent,
     attack: opt(r.attack),
     createdAt: ms(r.created_at)!,
     expiresAt: ms(r.expires_at)!,

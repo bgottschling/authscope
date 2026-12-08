@@ -67,8 +67,8 @@ async function events(runId: string): Promise<FlowEvent[]> {
 const unescapeHtml = (s: string) => s.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
 
 /** Starts the flow, follows the redirect to Keycloak, and returns the sign-in page. */
-async function startFlow(jar: Jar, runId: string, attack?: string) {
-  const start = await get(jar, `${LAB}/api/oidc/start?run=${runId}${attack ? `&attack=${attack}` : ""}`);
+async function startFlow(jar: Jar, runId: string, attack?: string, intent?: "register") {
+  const start = await get(jar, `${LAB}/api/oidc/start?run=${runId}${attack ? `&attack=${attack}` : ""}${intent ? `&intent=${intent}` : ""}`);
   expect(start.status).toBe(302);
   const authorize = start.headers.get("location")!;
   const page = await get(jar, authorize);
@@ -109,6 +109,19 @@ suite("OIDC: authorization request", () => {
     const redirect = list.find((e) => e.label === "302 to Keycloak's authorization endpoint")!;
     expect(redirect.status).toBe("pass");
     expect(redirect.checks!.filter((c) => c.status === "fail")).toEqual([]);
+  });
+
+  it("opens Keycloak's sign-up form with prompt=create", async () => {
+    const runId = newRun();
+    const { authorize, page, html } = await startFlow(new Jar(), runId, undefined, "register");
+    expect(authorize.searchParams.get("prompt")).toBe("create");
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(page.status).toBe(200);
+    expect(html).toMatch(/kc-register-form/);
+
+    const list = await events(runId);
+    expect(list.find((e) => e.label === "302 to Keycloak's authorization endpoint with prompt=create")?.status).toBe("pass");
+    expect(list.some((e) => e.label === "GET /auth?prompt=create: Keycloak shows its sign-up form")).toBe(true);
   });
 
   it("refuses a callback with a state it never issued", async () => {
