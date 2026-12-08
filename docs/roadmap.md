@@ -42,7 +42,8 @@ attacks that work against it and the checks that stop them.
 - [x] Policy: 15 characters, a common-password list, no composition rules (NIST SP 800-63B-4)
 - [x] Breach check at sign-up, k-anonymity style: the lab's own leak list, or the Pwned Passwords range API when configured (PW-06)
 - [x] Credential stuffing with a mock leak, and password spraying with seasonal passwords, across a seeded directory of colleagues (PW-07)
-- [ ] TOTP authenticator apps: enrollment by QR code, the shared secret, clock drift
+- [x] TOTP authenticator apps: set-up by QR code, or a simulated app in the page with a clock you can set wrong; codes computed step by step (RFC 4226 and 6238); recovery codes
+- [x] TOTP's weak spots: a secret stored in plain text (TOTP-01), a code accepted twice (TOTP-02), wrong-code limits per sign-in attempt instead of per account, as in AuthQuake (TOTP-03), a window wider than one step (TOTP-04); and stuffing that finds a password but stops at the code step
 - [ ] Email codes and magic links, delivered to the lab's inbox, and password reset (with its enumeration risk)
 - [ ] SMS codes, simulated: SIM swap and why NIST restricts SMS
 - [ ] Phishing relay: a fake sign-in page that relays a password and a one-time code in real time, and the same page failing against a passkey

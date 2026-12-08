@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Actor, FlowEvent } from "@/shared/events";
 import { Inspector } from "./Inspector";
 import { SequenceDiagram } from "./SequenceDiagram";
+import { Toggle } from "./Toggle";
+import { TotpSection } from "./Totp";
 
 type Attack = "" | "replay" | "phishing" | "stolen-code" | "edit-token" | "unbound";
 type Storage = "argon2id" | "sha256" | "plain";
@@ -70,6 +72,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     leaky: false,
     attack: "leak",
   });
+  const [mfaPending, setMfaPending] = useState(false);
   const seen = useRef(new Set<string>());
   const oidcIntent = useRef<"signin" | "register">("signin");
 
@@ -201,14 +204,15 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
 
   const pwSignIn = () =>
     run("pw-login", async () => {
-      const r = await api<{ user: string }>("/api/password/login", { runId, username: pw.username, password: pw.password, leaky: pw.leaky });
-      return `Signed in as ${r.user} with a password.`;
+      const r = await api<{ user: string; mfaRequired?: boolean }>("/api/password/login", { runId, username: pw.username, password: pw.password, leaky: pw.leaky });
+      setMfaPending(!!r.mfaRequired);
+      return r.mfaRequired ? `Password right for ${r.user}. Now the code from the authenticator app.` : `Signed in as ${r.user} with a password.`;
     });
 
   const pwAttack = () =>
     run("pw-attack", async () => {
       const attack = pw.attack;
-      const r = await api<{ cracked?: boolean; takenOver?: boolean | string[]; throttled?: boolean; guesses?: number; found?: string[] }>("/api/password/attack", {
+      const r = await api<{ cracked?: boolean; takenOver?: boolean | string[]; stopped?: string[]; passwordFound?: boolean; throttled?: boolean; guesses?: number; found?: string[] }>("/api/password/attack", {
         runId,
         username: pw.username,
         attack,
@@ -217,11 +221,13 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       if (attack === "leak") return r.cracked ? `The attacker cracked ${pw.username}'s password.` : `The attacker didn't crack it in ${r.guesses} guesses; the diagram shows why.`;
       if (attack === "guess") {
         if (r.takenOver) return `The attacker got into ${pw.username} on guess ${r.guesses}.`;
+        if (r.passwordFound) return `The attacker found the password on guess ${r.guesses}, but the authenticator stopped them.`;
         return r.throttled ? `Throttling stopped the attacker after ${r.guesses} guesses.` : "No guess worked, but nothing stopped the attacker.";
       }
       if (attack === "enumerate") return r.found?.length ? `The attacker now knows ${r.found.length} real usernames.` : "The answers gave nothing away.";
       const lost = Array.isArray(r.takenOver) ? r.takenOver : [];
-      return lost.length ? `Accounts taken over: ${lost.join(", ")}.` : "No account fell.";
+      const saved = r.stopped?.length ? ` The code step stopped the attacker at ${r.stopped.join(", ")}.` : "";
+      return (lost.length ? `Accounts taken over: ${lost.join(", ")}.` : "No account fell.") + saved;
     });
 
   const verify = () => run("verify", async () => {
@@ -240,6 +246,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
 
   const signOut = () => run("signout", async () => {
     await api("/api/session", {}, "DELETE");
+    setMfaPending(false);
     return "Signed out.";
   });
 
@@ -251,7 +258,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
       <header className="topbar">
         <div>
           <h1>AuthScope</h1>
-          <p>Real passkey, OIDC and password sign-ins, drawn step by step.</p>
+          <p>Real passkey, OIDC, password and authenticator-code sign-ins, drawn step by step.</p>
         </div>
         <div className="session-chip" data-signed-in={session.signedIn}>
           {session.signedIn ? (
@@ -370,6 +377,19 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
             </p>
           </section>
 
+          <TotpSection
+            runId={runId}
+            username={pw.username}
+            signedInAs={session.signedIn ? session : undefined}
+            mfaPending={mfaPending}
+            setMfaPending={setMfaPending}
+            busy={busy}
+            disabled={disabled}
+            run={run}
+            api={api}
+            local={local}
+          />
+
           <section className="flow">
             <h2>Verified identity (mock)</h2>
             <p className="hint">Binds a signed &quot;IAL2&quot; claim to the passkey you signed in with. Nothing real is checked.</p>
@@ -417,14 +437,5 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
         <Inspector event={events[selectedIndex]} index={selectedIndex} />
       </div>
     </div>
-  );
-}
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className="toggle">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>{label}</span>
-    </label>
   );
 }

@@ -16,10 +16,19 @@ export const config = {
   },
   session: {
     cookie: process.env.NODE_ENV === "production" && publicUrl.protocol === "https:" ? "__Host-authscope" : "authscope",
+    /** Set after a right password when a code is still due; holds no session. */
+    mfaCookie: process.env.NODE_ENV === "production" && publicUrl.protocol === "https:" ? "__Host-authscope-mfa" : "authscope-mfa",
+    mfaSeconds: 5 * 60,
     lifetimeSeconds: 15 * 60,
     /** A sensitive action needs a passkey check this recent. */
     stepUpSeconds: 2 * 60,
   },
+  /**
+   * Key material for what the lab encrypts at rest (TOTP secrets), from a
+   * sealed Kubernetes Secret, never from the database. Local dev falls back to
+   * a fixed value: fine for throwaway data, refused in production.
+   */
+  appSecret: process.env.SESSION_SECRET || (process.env.NODE_ENV === "production" ? "" : "authscope-local-dev-only"),
   /**
    * Pwned Passwords range API for the breach check at sign-up, such as
    * https://api.pwnedpasswords.com. Empty: the lab's own leak list only, and

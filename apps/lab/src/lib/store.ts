@@ -35,8 +35,10 @@ export interface Session {
   /** SHA-256 of the cookie value: the cookie itself is never stored. */
   idHash: string;
   userId?: string;
-  method: "passkey" | "oidc" | "password";
+  method: "passkey" | "oidc" | "password" | "password+totp" | "email-code" | "magic-link";
   subject: string;
+  /** The lab account (run_id/username_key) for password-family sessions. */
+  account?: string;
   createdAt: number;
   expiresAt: number;
   /** When the user last passed a passkey check with user verification. */
@@ -109,6 +111,7 @@ function toSession(r: Row): Session {
     credentialId: opt(r.credential_id as string | null),
     verifiedPerson: r.verified_person as boolean,
     idTokenClaims: r.id_token_claims ? json<Record<string, unknown>>(r.id_token_claims) : undefined,
+    account: opt(r.account as string | null),
   };
 }
 
@@ -228,11 +231,11 @@ export async function lastRegistration<T>(runId: string): Promise<T | undefined>
 export async function insertSession(s: Session): Promise<void> {
   await ready();
   await sql`
-    insert into sessions (id_hash, user_id, method, subject, credential_id, verified_person, last_user_verified_at, id_token_claims, created_at, expires_at)
+    insert into sessions (id_hash, user_id, method, subject, credential_id, verified_person, last_user_verified_at, id_token_claims, account, created_at, expires_at)
     values (${s.idHash}, ${s.userId ?? null}, ${s.method}, ${s.subject}, ${s.credentialId ?? null}, ${s.verifiedPerson},
             ${s.lastUserVerifiedAt ? new Date(s.lastUserVerifiedAt) : null},
             ${s.idTokenClaims ? JSON.stringify(s.idTokenClaims) : null}::jsonb,
-            ${new Date(s.createdAt)}, ${new Date(s.expiresAt)})`;
+            ${s.account ?? null}, ${new Date(s.createdAt)}, ${new Date(s.expiresAt)})`;
 }
 
 export async function sessionByToken(token: string): Promise<Session | undefined> {
@@ -305,6 +308,9 @@ function toPasswordAccount(r: Row): PasswordAccount {
 
 const key = (username: string) => username.normalize("NFKC").toLowerCase();
 
+/** The account a session belongs to: run ID and username key. */
+export const accountKey = (runId: string, username: string) => `${runId}/${key(username)}`;
+
 /** Creates the account; false if the run already has one by that name. */
 export async function createPasswordAccount(a: Pick<PasswordAccount, "runId" | "username" | "storage" | "secret" | "throttled">): Promise<boolean> {
   await ready();
@@ -347,4 +353,155 @@ export async function recordPasswordFailure(runId: string, username: string, del
 
 export async function resetPasswordFailures(runId: string, username: string): Promise<void> {
   await sql`update password_accounts set failed_count = 0, locked_until = null where run_id = ${runId} and username_key = ${key(username)}`;
+}
+
+// ---------- TOTP factors ----------
+
+export interface TotpFactor {
+  runId: string;
+  usernameKey: string;
+  /** Base32, or v1.<iv>.<ciphertext> when encrypted. */
+  secret: string;
+  encrypted: boolean;
+  window: number;
+  throttle: "account" | "attempt" | "off";
+  replayProtection: boolean;
+  confirmedAt?: number;
+  lastUsedStep?: number;
+  failedCount: number;
+  lockedUntil?: number;
+}
+
+function toTotpFactor(r: Row): TotpFactor {
+  return {
+    runId: r.run_id as string,
+    usernameKey: r.username_key as string,
+    secret: r.secret as string,
+    encrypted: r.encrypted as boolean,
+    window: r.window_steps as number,
+    throttle: r.throttle as TotpFactor["throttle"],
+    replayProtection: r.replay_protection as boolean,
+    confirmedAt: ms(r.confirmed_at),
+    lastUsedStep: r.last_used_step === null || r.last_used_step === undefined ? undefined : Number(r.last_used_step),
+    failedCount: r.failed_count as number,
+    lockedUntil: ms(r.locked_until),
+  };
+}
+
+/**
+ * Sets up a new secret, unconfirmed, replacing any earlier one and its
+ * recovery codes: sign-in asks for codes only once one has been typed back.
+ */
+export async function saveTotpFactor(f: Pick<TotpFactor, "runId" | "secret" | "encrypted" | "window" | "throttle" | "replayProtection"> & { username: string }): Promise<void> {
+  await ready();
+  await sql`
+    insert into totp_factors (run_id, username_key, secret, encrypted, window_steps, throttle, replay_protection)
+    values (${f.runId}, ${key(f.username)}, ${f.secret}, ${f.encrypted}, ${f.window}, ${f.throttle}, ${f.replayProtection})
+    on conflict (run_id, username_key) do update set
+      secret = excluded.secret, encrypted = excluded.encrypted, window_steps = excluded.window_steps,
+      throttle = excluded.throttle, replay_protection = excluded.replay_protection,
+      confirmed_at = null, last_used_step = null, failed_count = 0, locked_until = null, created_at = now()`;
+  await sql`delete from recovery_codes where run_id = ${f.runId} and username_key = ${key(f.username)}`;
+}
+
+export async function totpFactor(runId: string, username: string): Promise<TotpFactor | undefined> {
+  await ready();
+  const [r] = await sql`select * from totp_factors where run_id = ${runId} and username_key = ${key(username)}`;
+  return r ? toTotpFactor(r) : undefined;
+}
+
+/** Every factor in the run with its account name, as a leaked table would show them. */
+export async function totpFactorsInRun(runId: string): Promise<(TotpFactor & { username: string })[]> {
+  await ready();
+  const rows = await sql`
+    select f.*, a.username from totp_factors f
+    join password_accounts a using (run_id, username_key)
+    where f.run_id = ${runId} order by f.created_at limit 50`;
+  return rows.map((r) => ({ ...toTotpFactor(r), username: r.username as string }));
+}
+
+export async function confirmTotpFactor(runId: string, username: string, codeHashes: string[]): Promise<void> {
+  await sql.begin(async (tx) => {
+    await tx`update totp_factors set confirmed_at = now() where run_id = ${runId} and username_key = ${key(username)}`;
+    for (const h of codeHashes) {
+      await tx`insert into recovery_codes (run_id, username_key, code_hash) values (${runId}, ${key(username)}, ${h})`;
+    }
+  });
+}
+
+/**
+ * Records an accepted code's time step. With replay protection, the update
+ * only happens if the step is newer than the last one, in one statement: two
+ * requests racing with the same code can't both win.
+ */
+export async function claimTotpStep(runId: string, username: string, step: number, replayProtection: boolean): Promise<boolean> {
+  const rows = replayProtection
+    ? await sql`
+        update totp_factors set last_used_step = ${step}, failed_count = 0, locked_until = null
+        where run_id = ${runId} and username_key = ${key(username)} and (last_used_step is null or last_used_step < ${step})
+        returning 1`
+    : await sql`
+        update totp_factors set last_used_step = greatest(coalesce(last_used_step, ${step}), ${step}), failed_count = 0, locked_until = null
+        where run_id = ${runId} and username_key = ${key(username)}
+        returning 1`;
+  return rows.length === 1;
+}
+
+/** Counts a wrong code against the account and sets the wait that follows it. */
+export async function recordTotpFailure(runId: string, username: string, delayFor: (failures: number) => number): Promise<{ failedCount: number; lockedUntil?: number }> {
+  return sql.begin(async (tx) => {
+    const [r] = await tx`select failed_count from totp_factors where run_id = ${runId} and username_key = ${key(username)} for update`;
+    if (!r) return { failedCount: 0 };
+    const failedCount = (r.failed_count as number) + 1;
+    const delay = delayFor(failedCount);
+    const lockedUntil = delay > 0 ? new Date(Date.now() + delay * 1000) : null;
+    await tx`update totp_factors set failed_count = ${failedCount}, locked_until = ${lockedUntil} where run_id = ${runId} and username_key = ${key(username)}`;
+    return { failedCount, lockedUntil: lockedUntil?.getTime() };
+  });
+}
+
+/** Spends a recovery code: true once per code. */
+export async function useRecoveryCode(runId: string, username: string, codeHash: string): Promise<{ used: boolean; left: number }> {
+  await ready();
+  const rows = await sql`
+    update recovery_codes set used_at = now()
+    where run_id = ${runId} and username_key = ${key(username)} and code_hash = ${codeHash} and used_at is null
+    returning 1`;
+  const [c] = await sql`select count(*)::int as n from recovery_codes where run_id = ${runId} and username_key = ${key(username)} and used_at is null`;
+  return { used: rows.length === 1, left: c!.n as number };
+}
+
+// ---------- The code step after a right password ----------
+
+export interface MfaTicket {
+  runId: string;
+  username: string;
+  failedCount: number;
+  expiresAt: number;
+}
+
+export async function createMfaTicket(runId: string, username: string, ticketHash: string, expiresAt: number): Promise<void> {
+  await ready();
+  await sql`
+    insert into mfa_tickets (ticket_hash, run_id, username_key, expires_at)
+    values (${ticketHash}, ${runId}, ${key(username)}, ${new Date(expiresAt)})`;
+}
+
+export async function mfaTicket(ticketHash: string): Promise<MfaTicket | undefined> {
+  await ready();
+  const [r] = await sql`
+    select t.*, a.username from mfa_tickets t
+    join password_accounts a using (run_id, username_key)
+    where t.ticket_hash = ${ticketHash} and t.expires_at > now()`;
+  return r ? { runId: r.run_id, username: r.username, failedCount: r.failed_count, expiresAt: ms(r.expires_at)! } : undefined;
+}
+
+/** Counts a wrong code against this sign-in attempt only. */
+export async function recordTicketFailure(ticketHash: string): Promise<number> {
+  const [r] = await sql`update mfa_tickets set failed_count = failed_count + 1 where ticket_hash = ${ticketHash} returning failed_count`;
+  return (r?.failed_count as number | undefined) ?? 0;
+}
+
+export async function deleteMfaTicket(ticketHash: string): Promise<void> {
+  await sql`delete from mfa_tickets where ticket_hash = ${ticketHash}`;
 }

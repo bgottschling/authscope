@@ -14,15 +14,30 @@ import { emit } from "./events";
 import { FlowError } from "./passkey";
 import { describeSession } from "./session";
 import {
+  accountKey,
   createPasswordAccount,
   passwordAccount,
   passwordAccountsInRun,
   recordPasswordFailure,
   resetPasswordFailures,
+  totpFactor,
   type PasswordAccount,
   type Session,
 } from "./store";
 import { markFailed, recordSignIn, step } from "./telemetry";
+import { startSecondFactor } from "./totp";
+
+/** True when the account has a confirmed authenticator: a right password alone doesn't sign in. */
+async function hasSecondFactor(runId: string, username: string): Promise<boolean> {
+  return Boolean((await totpFactor(runId, username))?.confirmedAt);
+}
+
+const SECOND_FACTOR: Check = {
+  id: "second-factor",
+  label: "A second factor stops a known password",
+  status: "pass",
+  detail: "the account has an authenticator: the attacker reaches the code step and no further",
+};
 
 export type Storage = pw.StorageScheme;
 export const STORAGES: readonly Storage[] = ["argon2id", "sha256", "plain"];
@@ -340,7 +355,23 @@ export function signInWithPassword(
       status: "pass",
       checks: [{ id: "match", label: "Password matches", status: "pass", detail: `${STORAGE_LABEL[a.account.storage]}, ${a.ms.toFixed(0)} ms` }],
     });
-    const session = await startSession({ method: "password", subject: a.account.username, verifiedPerson: false });
+    const ticket = await startSecondFactor(i.runId, a.account.username);
+    if (ticket) {
+      emit({
+        runId: i.runId,
+        from: "app",
+        to: "browser",
+        kind: "response",
+        label: "200: password right; now a code from the authenticator app",
+        status: "pass",
+        payload: {
+          "Set-Cookie": `${config.session.mfaCookie} (HttpOnly; ${config.session.mfaSeconds / 60} minutes): proves the password step, and nothing more`,
+          session: "none yet: a password alone isn't enough for this account",
+        },
+      });
+      return { mfaRequired: true as const, user: a.account.username, ticket };
+    }
+    const session = await startSession({ method: "password", subject: a.account.username, verifiedPerson: false, account: accountKey(i.runId, a.account.username) });
     recordSignIn("password", "success", (Date.now() - startedAt) / 1000);
     emit({ runId: i.runId, from: "app", to: "browser", kind: "response", label: `Signed in as ${a.account.username} (Set-Cookie: session)`, status: "pass", payload: describeSession(session) });
     return { user: a.account.username };
@@ -511,6 +542,20 @@ export function guessOnline(runId: string, username: unknown) {
     const elapsed = (performance.now() - started) / 1000;
     const throttle = pw.checkThrottling(victim.throttled, words.length);
 
+    if (last?.result === "ok" && (await hasSecondFactor(runId, victim.username))) {
+      emit({
+        runId,
+        from: "app",
+        to: "attacker",
+        kind: "response",
+        label: `Guess ${guesses}, "${words[guesses - 1]}", is the password, but a code is due`,
+        status: "warn",
+        checks: [throttle, SECOND_FACTOR, { id: "wordlist", label: "Password isn't on a common-password list", status: "fail", detail: "the policy would have refused it", ruleId: "PW-03" }],
+        payload: { next: "The attacker now has the password and needs the code: try the authenticator attacks." },
+      });
+      return { takenOver: false, guesses, passwordFound: true };
+    }
+
     if (last?.result === "ok") {
       emit({
         runId,
@@ -577,6 +622,13 @@ const COLLEAGUES: readonly { username: string; password?: string }[] = [
   { username: "ivan", password: "Welcome2026!" },
   ...["judy", "mallory", "niaj", "olivia", "peggy", "rupert", "sybil", "trent"].map((username) => ({ username })),
 ];
+
+/** Of the accounts whose password the attacker has, those an authenticator still protects. */
+async function stoppedBySecondFactor(runId: string, usernames: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const u of usernames) if (await hasSecondFactor(runId, u)) out.push(u);
+  return out;
+}
 
 async function ensureDirectory(runId: string): Promise<string[]> {
   const existing = new Set((await passwordAccountsInRun(runId, 200)).map((a) => a.username.toLowerCase()));
@@ -652,21 +704,28 @@ export function credentialStuffing(runId: string) {
       if (ok) takenOver.push(a.account.username);
     }
 
+    const stopped = await stoppedBySecondFactor(runId, takenOver);
+    takenOver.splice(0, takenOver.length, ...takenOver.filter((n) => !stopped.includes(n)));
     const checks: Check[] = [
       pw.checkSprayDetection(attempts)[0]!,
       ...takenOver.map((name): Check => ({ id: `reuse-${name}`, label: `${name} doesn't reuse a leaked password`, status: "fail", detail: "the password from the other site's leak works here", ruleId: "PW-06" })),
+      ...stopped.map((name): Check => ({ ...SECOND_FACTOR, id: `mfa-${name}`, detail: `${name} reused a leaked password, but has an authenticator: stopped at the code step` })),
     ];
     emit({
       runId,
       from: "app",
       to: "attacker",
       kind: "response",
-      label: takenOver.length ? `${takenOver.length} of ${pairs.length} pairs worked: ${takenOver.join(", ")}` : `None of the ${pairs.length} pairs worked`,
-      status: takenOver.length ? "fail" : "pass",
+      label: takenOver.length
+        ? `${takenOver.length} of ${pairs.length} pairs worked: ${takenOver.join(", ")}`
+        : stopped.length
+          ? `${stopped.length} leaked passwords worked, but the code step stopped them`
+          : `None of the ${pairs.length} pairs worked`,
+      status: takenOver.length ? "fail" : stopped.length ? "warn" : "pass",
       checks,
-      payload: { takenOver, noSuchAccount: unknown, defenses: DEFENSES.stuffing },
+      payload: { takenOver, passwordKnownButCodeDue: stopped.length ? stopped : undefined, noSuchAccount: unknown, defenses: DEFENSES.stuffing },
     });
-    return { takenOver, tried: pairs.length };
+    return { takenOver, stopped, tried: pairs.length };
   });
 }
 
@@ -699,8 +758,11 @@ export function passwordSpray(runId: string) {
       }
     }
 
+    const stopped = await stoppedBySecondFactor(runId, takenOver.map((t) => t.account));
+    takenOver.splice(0, takenOver.length, ...takenOver.filter((t) => !stopped.includes(t.account)));
     const checks: Check[] = [
       ...pw.checkSprayDetection(attempts),
+      ...stopped.map((name): Check => ({ ...SECOND_FACTOR, id: `mfa-${name}`, detail: `${name}'s password was guessed, but the authenticator stopped the attacker at the code step` })),
       ...takenOver.map((t): Check => ({ id: `weak-${t.account}`, label: `${t.account}'s password passes today's policy`, status: "fail", detail: `"${t.password}": short, and on every spraying list`, ruleId: "PW-03" })),
     ];
     emit({
@@ -708,12 +770,16 @@ export function passwordSpray(runId: string) {
       from: "app",
       to: "attacker",
       kind: "response",
-      label: takenOver.length ? `${takenOver.length} accounts fell: ${takenOver.map((t) => t.account).join(", ")}` : "No account fell",
-      status: takenOver.length ? "fail" : "pass",
+      label: takenOver.length
+        ? `${takenOver.length} accounts fell: ${takenOver.map((t) => t.account).join(", ")}`
+        : stopped.length
+          ? `${stopped.length} passwords guessed, but the code step stopped them`
+          : "No account fell",
+      status: takenOver.length ? "fail" : stopped.length ? "warn" : "pass",
       checks,
-      payload: { tries: attempts.length, takenOver, defenses: DEFENSES.spraying },
+      payload: { tries: attempts.length, takenOver, passwordKnownButCodeDue: stopped.length ? stopped : undefined, defenses: DEFENSES.spraying },
     });
-    return { takenOver: takenOver.map((t) => t.account), tries: attempts.length };
+    return { takenOver: takenOver.map((t) => t.account), stopped, tries: attempts.length };
   });
 }
 

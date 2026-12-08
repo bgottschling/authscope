@@ -137,6 +137,61 @@ const MIGRATIONS: { id: string; sql: string }[] = [
       alter table sessions add constraint sessions_method_check check (method in ('passkey', 'oidc', 'password'));
     `,
   },
+  {
+    // TOTP as a second factor on password accounts. The secret can't be
+    // hashed (the server needs it to make codes), so the lab encrypts it, or
+    // stores it in plain text when the learner asks to see why not.
+    id: "0004_totp",
+    sql: `
+      create table totp_factors (
+        run_id            text not null,
+        username_key      text not null,
+        secret            text not null,    -- base32, or v1.<iv>.<ciphertext> when encrypted
+        encrypted         boolean not null,
+        window_steps      integer not null check (window_steps between 0 and 10),
+        throttle          text not null check (throttle in ('account', 'attempt', 'off')),
+        replay_protection boolean not null,
+        confirmed_at      timestamptz,      -- null until a code was typed back
+        last_used_step    bigint,           -- the newest time step accepted
+        failed_count      integer not null default 0,
+        locked_until      timestamptz,
+        created_at        timestamptz not null default now(),
+        primary key (run_id, username_key),
+        foreign key (run_id, username_key) references password_accounts (run_id, username_key) on delete cascade
+      );
+
+      create table recovery_codes (
+        run_id       text not null,
+        username_key text not null,
+        code_hash    text not null,         -- SHA-256: the codes are random, so a fast hash is enough
+        used_at      timestamptz,
+        primary key (run_id, username_key, code_hash),
+        foreign key (run_id, username_key) references totp_factors (run_id, username_key) on delete cascade
+      );
+
+      -- The password was right and a code is due. The browser holds the
+      -- ticket in a short-lived cookie; this row holds its hash.
+      create table mfa_tickets (
+        ticket_hash  text primary key,
+        run_id       text not null,
+        username_key text not null,
+        failed_count integer not null default 0,
+        created_at   timestamptz not null default now(),
+        expires_at   timestamptz not null,
+        foreign key (run_id, username_key) references password_accounts (run_id, username_key) on delete cascade
+      );
+      create index mfa_tickets_expires_at on mfa_tickets (expires_at);
+
+      -- Which lab account a session belongs to (run_id/username_key), so a
+      -- password reset can end that account's sessions.
+      alter table sessions add column account text;
+      create index sessions_account on sessions (account) where account is not null;
+
+      alter table sessions drop constraint sessions_method_check;
+      alter table sessions add constraint sessions_method_check
+        check (method in ('passkey', 'oidc', 'password', 'password+totp', 'email-code', 'magic-link'));
+    `,
+  },
 ];
 
 /** An arbitrary constant: the key of the advisory lock that serializes migrations. */
@@ -178,7 +233,7 @@ export function ready(): Promise<void> {
 
 let lastSweep = 0;
 
-/** Deletes expired challenges, OIDC requests, sessions and day-old password accounts, at most once a minute. */
+/** Deletes expired challenges, OIDC requests, sessions, code-step tickets and day-old password accounts, at most once a minute. */
 export async function sweep(now = Date.now()) {
   if (now - lastSweep < 60_000) return;
   lastSweep = now;
@@ -189,6 +244,7 @@ export async function sweep(now = Date.now()) {
   await sql`delete from used_challenges where used_at < now() - interval '1 day'`;
   await sql`delete from last_registrations where created_at < now() - interval '1 day'`;
   await sql`delete from password_accounts where created_at < now() - interval '1 day'`;
+  await sql`delete from mfa_tickets where expires_at < now()`;
 }
 
 /** For the readiness probe: the database answers and the schema is current. */

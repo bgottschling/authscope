@@ -27,6 +27,15 @@ export async function createSession(res: NextResponse, s: Omit<Session, "idHash"
   return session;
 }
 
+/** The code-step ticket after a right password: short-lived, HttpOnly, and no session. */
+export function setMfaCookie(res: NextResponse, ticket: string) {
+  res.cookies.set(config.session.mfaCookie, ticket, { httpOnly: true, secure: config.secure, sameSite: "lax", path: "/", maxAge: config.session.mfaSeconds });
+}
+
+export function clearMfaCookie(res: NextResponse) {
+  res.cookies.set(config.session.mfaCookie, "", { httpOnly: true, secure: config.secure, sameSite: "lax", path: "/", maxAge: 0 });
+}
+
 export async function clearSession(req: NextRequest, res: NextResponse) {
   const token = req.cookies.get(config.session.cookie)?.value;
   if (token) await deleteSessionByToken(token);

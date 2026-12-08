@@ -1,8 +1,9 @@
 # AuthScope
 
-AuthScope runs real passkey and OIDC sign-ins and shows every step as it happens:
-the challenge, what the browser signs, which checks pass or fail, and how each
-request travels. It runs on a Kubernetes platform built from scratch with
+AuthScope runs real sign-ins (passkeys, OIDC, passwords and authenticator-app
+codes) and shows every step as it happens: the challenge, what the browser
+signs, which checks pass or fail, and how each request travels. Each method
+comes with the attacks that work against it. It runs on a Kubernetes platform built from scratch with
 Terraform, Argo CD, Envoy Gateway, cert-manager, Sealed Secrets, OPA Gatekeeper
 and OpenTelemetry.
 
@@ -17,7 +18,7 @@ and OpenTelemetry.
 | `gitops/platform` | Manifests: gateway, CA issuer, policies, Keycloak, observability |
 | `charts/authscope` | Helm chart for the lab app |
 | `apps/lab` | The Next.js lab: flows, attack toggles, live sequence diagram |
-| `packages/engine` | Shared diagnosis engine: SAML, OIDC and passkey decoders and rules |
+| `packages/engine` | Shared diagnosis engine: passkey, OIDC, password and one-time-code checks, each tied to a rule ID |
 | `apps/site` | Local-only inspector site |
 | `apps/extension` | DevTools panel extension |
 | `scripts` | Key bootstrap, secret sealing, policy proof, one-command setup |
