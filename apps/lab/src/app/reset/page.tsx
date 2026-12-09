@@ -68,7 +68,7 @@ export default function ResetPage() {
             {state.text}
           </p>
         )}
-        <a href="/">Back to the lab</a>
+        <a href="/lab">Back to the lab</a>
       </form>
     </div>
   );

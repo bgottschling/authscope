@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token") ?? "";
   const nonce = req.cookies.get(config.session.linkCookie)?.value;
-  const res = NextResponse.redirect(new URL("/", config.publicUrl), 303);
+  const res = NextResponse.redirect(new URL("/lab", config.publicUrl), 303);
   const outcome = await openLink(token, nonce, "browser", (s) => createSession(res, s));
   if (outcome.result === "signed-in") {
     res.headers.set("Referrer-Policy", "same-origin");
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     return res;
   }
   if (outcome.result === "refused") {
-    return page("Link refused", `<h1>That didn't work</h1><p>${esc(outcome.reason)}</p><p><a class="button" href="/">Back to the lab</a></p>`, 400);
+    return page("Link refused", `<h1>That didn't work</h1><p>${esc(outcome.reason)}</p><p><a class="button" href="/lab">Back to the lab</a></p>`, 400);
   }
   return page(
     "Sign in",

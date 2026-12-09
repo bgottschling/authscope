@@ -3,88 +3,132 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ACTORS, type Actor, type FlowEvent } from "@/shared/events";
 
-const LANE_W = 150;
-const HEAD_H = 46;
-const ROW_H = 46;
-const PAD_X = 20;
-
 interface Props {
-  events: FlowEvent[];
-  selectedId?: string;
-  onSelect: (id: string) => void;
+  events: readonly FlowEvent[];
+  /** The step on stage. Later steps are not drawn. */
+  current: number;
+  onSelect: (i: number) => void;
+  reduced: boolean;
+  compact?: boolean;
+  label: string;
+  /** The step where the app decides, marked in amber. */
+  decisive?: number;
+  /** Steps the other run has no counterpart for, marked ≠. */
+  marks?: ReadonlySet<number>;
+  /** Draw every step without the travelling animation (side by side). */
+  still?: boolean;
+  /** The step picked in the side-by-side view. */
+  selected?: number;
 }
 
-/** One lane per actor, one arrow per event, drawn as events arrive. */
-export function SequenceDiagram({ events, selectedId, onSelect }: Props) {
-  const scroller = useRef<HTMLDivElement>(null);
+type Tone = "flow" | "move" | "fail" | "refused" | "warn";
+
+function toneOf(e: FlowEvent): Tone {
+  if (e.from === "attacker" || e.kind === "attack") return "move";
+  if (e.status === "fail") return "fail";
+  if (e.to === "attacker" && e.status === "pass") return "refused";
+  if (e.status === "warn") return "warn";
+  return "flow";
+}
+
+/** One lane per actor, one arrow per step, drawn up to the step on stage. */
+export function SequenceDiagram({ events, current, onSelect, reduced, compact, label, decisive, marks, still, selected }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const laneW = compact ? 128 : 164;
+  const rowH = compact ? 50 : 58;
+  const headH = 54;
+  const padX = 22;
 
   const lanes = useMemo(() => {
-    const used = new Set<Actor>(["browser", "authenticator", "app", "idp"]);
-    for (const e of events) {
-      used.add(e.from);
-      used.add(e.to);
-    }
-    return ACTORS.filter((a) => used.has(a.id));
+    const used = new Set<Actor>();
+    for (const e of events) used.add(e.from).add(e.to);
+    if (!used.has("attacker")) used.add("browser");
+    used.add("app");
+    const order: Actor[] = ["attacker", ...ACTORS.map((a) => a.id).filter((a) => a !== "attacker")];
+    return order.filter((a) => used.has(a)).map((id) => ({ id, label: ACTORS.find((a) => a.id === id)!.label }));
   }, [events]);
-  const x = (a: Actor) => PAD_X + LANE_W / 2 + lanes.findIndex((l) => l.id === a) * LANE_W;
-  const width = PAD_X * 2 + lanes.length * LANE_W;
-  const height = HEAD_H + Math.max(events.length, 3) * ROW_H + 24;
+
+  const x = (a: Actor) => padX + laneW / 2 + lanes.findIndex((l) => l.id === a) * laneW;
+  const width = padX * 2 + lanes.length * laneW;
+  const shown = Math.min(current, events.length - 1);
+  const height = headH + Math.max(shown + 1, 3) * rowH + 18;
 
   useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [events.length]);
+    if (still) return;
+    box.current?.querySelector<SVGGElement>('[aria-current="step"]')?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [shown, still, reduced]);
 
   return (
-    <div className="diagram" ref={scroller}>
-      <svg width={width} height={height} role="img" aria-label={`Sequence diagram, ${events.length} steps`}>
-        <defs>
-          {(["pass", "fail", "warn", "info", "attack"] as const).map((s) => (
-            <marker key={s} id={`arrow-${s}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" className={`arrowhead ${s}`} />
-            </marker>
-          ))}
-        </defs>
-
+    <div className="diagram" ref={box}>
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="group" aria-label={label} className="diagram-svg">
         {lanes.map((l) => (
-          <g key={l.id}>
-            <line x1={x(l.id)} x2={x(l.id)} y1={HEAD_H - 8} y2={height - 8} className={`lifeline ${l.id}`} />
-            <rect x={x(l.id) - 62} y={6} width={124} height={28} rx={6} className={`lane-head ${l.id}`} />
-            <text x={x(l.id)} y={25} textAnchor="middle" className="lane-label">
+          <g key={l.id} className={`lane ${l.id}`}>
+            <line x1={x(l.id)} x2={x(l.id)} y1={40} y2={height - 6} className="lifeline" />
+            <rect x={x(l.id) - laneW / 2 + 12} y={8} width={laneW - 24} height={32} className="lane-head" />
+            <text x={x(l.id)} y={28.5} textAnchor="middle" className="lane-label">
               {l.label}
             </text>
           </g>
         ))}
 
-        {events.map((e, i) => {
-          const y = HEAD_H + i * ROW_H + 28;
-          const tone = e.kind === "attack" ? "attack" : (e.status ?? "info");
+        {events.slice(0, shown + 1).map((e, i) => {
+          const y = headH + i * rowH + 30;
+          const tone = toneOf(e);
           const x1 = x(e.from);
           const x2 = x(e.to);
-          const selected = e.id === selectedId;
           const self = e.from === e.to;
-          const left = Math.min(x1, x2);
-          const labelX = self ? x1 + 14 : (x1 + x2) / 2;
+          const right = x2 > x1;
+          const base = right ? x2 - 9 : x2 + 9;
+          const isCurrent = i === shown && !still;
+          const animate = isCurrent && !reduced;
+          const text = `${e.label}`;
+          const room = self ? width - x1 - 60 : Math.abs(x2 - x1) - 16;
           return (
             <g
               key={e.id}
-              className={`step ${tone}${selected ? " selected" : ""}`}
-              onClick={() => onSelect(e.id)}
+              className={`step ${tone}${isCurrent || (still && selected === i) ? " current" : ""}${animate ? " animate" : ""}`}
+              onClick={() => onSelect(i)}
+              onKeyDown={(k) => (k.key === "Enter" || k.key === " ") && (k.preventDefault(), onSelect(i))}
               role="button"
               tabIndex={0}
-              aria-label={`${i + 1}. ${e.label}`}
-              onKeyDown={(k) => (k.key === "Enter" || k.key === " ") && onSelect(e.id)}
+              aria-current={isCurrent ? "step" : undefined}
+              aria-label={`Step ${i + 1}: ${e.label}`}
             >
-              <rect x={PAD_X / 2} y={y - 24} width={width - PAD_X} height={ROW_H - 4} rx={6} className="step-hit" />
-              {self ? (
-                <path d={`M${x1},${y - 6} h34 v14 h-30`} className="arrow" markerEnd={`url(#arrow-${tone})`} fill="none" />
-              ) : (
-                <line x1={x1} x2={x2 + (x2 > x1 ? -3 : 3)} y1={y} y2={y} className={`arrow ${e.kind}`} markerEnd={`url(#arrow-${tone})`} />
+              <rect x={0} y={y - rowH / 2 - 2} width={width} height={rowH} className="step-band" />
+              {(isCurrent || (still && selected === i)) && <rect x={0} y={y - rowH / 2 - 2} width={3} height={rowH} className="step-mark" />}
+              {decisive === i && <rect x={8} y={y - 4} width={8} height={8} className="decisive-mark" />}
+              {marks?.has(i) && (
+                <text x={12} y={y + 4} textAnchor="middle" className="diff-mark">
+                  ≠
+                </text>
               )}
-              <text x={self ? labelX + 26 : labelX} y={y - 8} textAnchor={self ? "start" : "middle"} className="step-label">
-                <tspan className="step-num">{i + 1}.</tspan> {truncate(e.label, self ? 60 : Math.max(18, Math.abs(x2 - x1) / 6.2))}
+              {self ? (
+                <>
+                  <rect x={x1 - 3} y={y - 11} width={6} height={6} className="node" />
+                  <path d={`M${x1 + 3} ${y - 8}H${x1 + 34}V${y + 8}H${x1 + 11}`} className="line" pathLength={1} />
+                  <polygon points={`${x1 + 11},${y + 4} ${x1 + 3},${y + 8} ${x1 + 11},${y + 12}`} className="head" />
+                </>
+              ) : (
+                <>
+                  <rect x={x1 - 3} y={y - 3} width={6} height={6} className="node" />
+                  <path d={`M${right ? x1 + 3 : x1 - 3} ${y}H${base}`} className="line" pathLength={1} />
+                  <polygon points={`${base},${y - 4.5} ${x2},${y} ${base},${y + 4.5}`} className="head" />
+                  {animate && (
+                    <polygon
+                      points="-6,-6 6,-6 6,2 2,6 -6,6"
+                      className="token"
+                      style={{ ["--x0" as string]: `${x1}px`, ["--x1" as string]: `${x2 - (right ? 8 : -8)}px`, ["--y" as string]: `${y}px` }}
+                    />
+                  )}
+                </>
+              )}
+              <text x={self ? x1 + 44 : (x1 + x2) / 2} y={self ? y + 4 : y - 9} textAnchor={self ? "start" : "middle"} className="step-label">
+                <tspan className="step-num">{i + 1}</tspan>
+                {"  "}
+                {truncate(text, room / (compact ? 6 : 6.4))}
               </text>
               {e.checks?.length ? (
-                <text x={self ? labelX + 26 : left + Math.abs(x2 - x1) / 2} y={y + 15} textAnchor={self ? "start" : "middle"} className="step-checks">
+                <text x={self ? x1 + 44 : (x1 + x2) / 2} y={self ? y + 19 : y + 17} textAnchor={self ? "start" : "middle"} className="step-checks">
                   {summarize(e)}
                 </text>
               ) : null}
@@ -92,17 +136,16 @@ export function SequenceDiagram({ events, selectedId, onSelect }: Props) {
           );
         })}
       </svg>
-      {events.length === 0 && <p className="empty">Run a flow on the left. Each request appears here as an arrow; click one to inspect it.</p>}
     </div>
   );
 }
 
 function truncate(s: string, n: number) {
-  const max = Math.floor(n);
+  const max = Math.max(14, Math.floor(n));
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-function summarize(e: FlowEvent) {
+export function summarize(e: FlowEvent) {
   const c = e.checks ?? [];
   const fail = c.filter((x) => x.status === "fail").length;
   const warn = c.filter((x) => x.status === "warn").length;

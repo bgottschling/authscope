@@ -13,11 +13,11 @@ export async function POST(req: NextRequest) {
   const form = await req.formData().catch(() => undefined);
   const token = form?.get("token");
   const nonce = req.cookies.get(config.session.linkCookie)?.value;
-  const res = NextResponse.redirect(new URL("/", config.publicUrl), 303);
+  const res = NextResponse.redirect(new URL("/lab", config.publicUrl), 303);
   const outcome = await consumeLink(typeof token === "string" ? token : "", nonce, (s) => createSession(res, s));
   if (outcome.result !== "signed-in") {
     const reason = outcome.result === "refused" ? outcome.reason : "Something went wrong.";
-    return page("Link refused", `<h1>That didn't work</h1><p>${esc(reason)}</p><p><a class="button" href="/">Back to the lab</a></p>`, 400);
+    return page("Link refused", `<h1>That didn't work</h1><p>${esc(reason)}</p><p><a class="button" href="/lab">Back to the lab</a></p>`, 400);
   }
   res.cookies.set(config.session.linkCookie, "", { httpOnly: true, secure: config.secure, sameSite: "lax", path: "/", maxAge: 0 });
   return res;
