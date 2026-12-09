@@ -8,7 +8,7 @@ import { InfoPane } from "./lab/InfoPane";
 import { CompareInspector, StepInspector } from "./lab/Inspector";
 import { CONTINUES, DEFAULT_MODULE, MODULES, isAttackAction, isModule, type ModuleId, type Term } from "./lab/modules";
 import { usePlayer } from "./lab/player";
-import { SAML_TERMS, attackInfo, type SamlAttack } from "./lab/saml-content";
+import { SAML_ATTACKS, SAML_TERMS, attackInfo, type SamlAttack } from "./lab/saml-content";
 import { Stage, type View } from "./lab/Stage";
 import { decidingIndex, loadTakes, matchStep, resolve, saveTakes, type Mode, type Prediction, type ResolvedTake, type Take } from "./lab/takes";
 import { SamlModule, type TakeMeta } from "./Saml";
@@ -117,11 +117,14 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
     setSupported(browserSupportsWebAuthn());
     setReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     setExpert(localStorage.getItem("authscope-expert") === "1");
-    const m = new URLSearchParams(window.location.search).get("module");
+    const query = new URLSearchParams(window.location.search);
+    const m = query.get("module");
     if (isModule(m)) {
       setModuleState(m);
       moduleRef.current = m;
     }
+    const a = query.get("attack");
+    if (m === "saml" && SAML_ATTACKS.some((x) => x.id === a)) setSamlAttack(a as SamlAttack);
   }, []);
 
   const setModule = (m: ModuleId) => {
@@ -654,6 +657,7 @@ export function Lab({ rpId, origin, phishingOrigin, mailUrl }: { rpId: string; o
             "Not signed in"
           )}
         </div>
+        <a href="/method" className="topbar-link">Method</a>
         <button
           role="switch"
           aria-checked={expert}

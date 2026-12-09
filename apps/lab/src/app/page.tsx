@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HeroRuns } from "@/components/HeroRuns";
-import { Wordmark } from "@/components/Wordmark";
+import { LIBRARY } from "@/components/lab/case-library";
+import { SiteFooter, SiteHeader } from "@/components/SiteHeader";
 import styles from "./intro.module.css";
 
 /** The introduction: what AuthScope is and why it exists, before the lab opens at /lab. */
@@ -105,16 +106,7 @@ function StepArt({ art }: { art: (typeof STEPS)[number]["art"] }) {
 export default function Intro() {
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <Link href="/" aria-label="AuthScope home" className={styles.home}><Wordmark /></Link>
-        <nav aria-label="Sections" className={styles.nav}>
-          <a href="#how">How it works</a>
-          <a href="#modules">Modules</a>
-          <a href="#cases">Real cases</a>
-          <a href="#why">Why we built it</a>
-        </nav>
-        <Link href="/lab" className={styles.primary}>Open the lab</Link>
-      </header>
+      <SiteHeader page="intro" />
 
       <main>
         <section className={`${styles.band} ${styles.hero}`}>
@@ -126,7 +118,7 @@ export default function Intro() {
             </p>
             <div className={styles.actions}>
               <Link href="/lab" className={`${styles.primary} ${styles.large}`}>Open the lab</Link>
-              <a href="#how" className={styles.secondary}>How a module works</a>
+              <Link href="/method" className={styles.secondary}>Start with the method</Link>
             </div>
             <dl className={styles.facts}>
               <div><dt>8</dt><dd>ways to sign in, each its own module</dd></div>
@@ -179,6 +171,7 @@ export default function Intro() {
               </article>
             ))}
           </div>
+          <Link href="/cases" className={styles.allCases}>All {LIBRARY.filter((c) => !c.unchecked).length} cases, by module →</Link>
         </section>
 
         <section id="why" className={`${styles.band} ${styles.why}`}>
@@ -208,16 +201,13 @@ export default function Intro() {
         <section className={`${styles.band} ${styles.cta}`}>
           <div>
             <h2>Start with the normal run.</h2>
-            <p>Pick any module. Watch it once, then break it.</p>
+            <p>Pick any module. Watch it once, then break it. New to this? <Link href="/method" className={styles.ctaLink}>Read the method first.</Link></p>
           </div>
           <Link href="/lab" className={styles.ctaButton}>Open the lab</Link>
         </section>
       </main>
 
-      <footer className={`${styles.band} ${styles.footer}`}>
-        <Wordmark size={13} />
-        <span>Open source under the MIT licence. Runs locally; no real accounts involved.</span>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

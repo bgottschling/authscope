@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ACTORS, type FlowEvent } from "@/shared/events";
 import { summarize } from "../SequenceDiagram";
+import { LIBRARY, segments, type LibraryCase } from "./case-library";
 import { casesFor, type Case } from "./cases";
 import type { Term } from "./modules";
 import type { Player } from "./player";
@@ -33,6 +34,25 @@ function CaseCard({ c }: { c: Case }) {
   );
 }
 
+function MoreCase({ c }: { c: LibraryCase }) {
+  return (
+    <article className="case compact">
+      <div className="case-meta">
+        <span>
+          {c.name} · {c.when}
+        </span>
+        {c.rules[0] && <code>{c.rules[0]}</code>}
+      </div>
+      <p>{segments(c.text).map(({ part, code }, i) => (code ? <code key={i}>{part}</code> : part))}</p>
+      {c.sources[0] && (
+        <a href={c.sources[0].href} target="_blank" rel="noopener noreferrer">
+          {c.sources[0].label} ↗
+        </a>
+      )}
+    </article>
+  );
+}
+
 interface Props {
   module: string;
   take?: ResolvedTake;
@@ -52,6 +72,12 @@ export function InfoPane({ module, take, player, terms, rule, expert, compare }:
   const here = current ? terms.filter((t) => t.match.test(text)).slice(0, 4) : [];
   const caseRule = take?.mode === "attack" ? take.rule : rule;
   const pinned = caseRule ? casesFor(module, caseRule) : [];
+  // The rest of the module's cases from the library, skipping any already shown as a card; this attack's rule first.
+  const featured = new Set(cases.map((c) => c.href));
+  const more = LIBRARY.filter((c) => c.module === module && !c.unchecked && !c.sources.some((x) => featured.has(x.href))).sort(
+    (a, b) => Number(Boolean(caseRule && b.rules.includes(caseRule))) - Number(Boolean(caseRule && a.rules.includes(caseRule))),
+  );
+  const anyCases = cases.length + more.length > 0;
   const open = expert || Boolean(take?.prediction) || (take?.mode === "attack" && !player.waiting && player.step === take.events.length - 1);
   const hidden = take ? take.events.length - 1 - player.limit : 0;
 
@@ -61,19 +87,26 @@ export function InfoPane({ module, take, player, terms, rule, expert, compare }:
         <button role="tab" aria-selected={tab === "steps"} onClick={() => setTab("steps")}>
           Steps
         </button>
-        {cases.length > 0 && (
+        {anyCases && (
           <button role="tab" aria-selected={tab === "cases"} onClick={() => setTab("cases")}>
             Real cases
           </button>
         )}
       </div>
 
-      {tab === "cases" && cases.length > 0 ? (
+      {tab === "cases" && anyCases ? (
         <div className="cases-list" role="tabpanel">
           <p className="mute">Each case links to its primary source: the advisory, the CVE record, the researchers&apos; write-up.</p>
           {[...pinned, ...cases.filter((c) => !pinned.includes(c))].map((c) => (
             <CaseCard key={c.id} c={c} />
           ))}
+          {more.length > 0 && <h3 className="more-cases">{cases.length ? "More cases" : "Cases"}</h3>}
+          {more.map((c) => (
+            <MoreCase key={`${c.name}-${c.when}`} c={c} />
+          ))}
+          <a className="all-cases" href={`/cases#${module}`}>
+            All real cases, by module →
+          </a>
         </div>
       ) : (
         <div role="tabpanel" className="steps-panel">

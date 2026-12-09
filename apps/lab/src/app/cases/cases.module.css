@@ -1,0 +1,46 @@
+/* Real cases: a dark opening, like the attack runs, then a long light list grouped by module. */
+
+.hero { display: flex; flex-direction: column; gap: 20px; background: #1A1A1A; color: #F2F2F2; }
+.eyebrow { margin: 0; font: 700 12px/16px var(--font-wide), sans-serif; font-stretch: 125%; letter-spacing: 0.14em; text-transform: uppercase; color: #FF5C55; }
+.hero h1 { margin: 0; max-width: 900px; font: 400 56px/60px var(--font-serif), Georgia, serif; letter-spacing: -0.02em; }
+.lede { margin: 0; max-width: 820px; font-size: 19px; line-height: 30px; color: #C4C4C4; }
+.pattern { max-width: 880px; padding: 18px 22px; border: 1px solid #474747; border-left: 4px solid #FF5C55; }
+.pattern h2 { margin: 0 0 6px; font: 700 12px/16px var(--font-wide), sans-serif !important; font-stretch: 112%; letter-spacing: 0.12em; text-transform: uppercase; color: #FF5C55; }
+.pattern p { margin: 0; font-size: 17px; line-height: 27px; color: #F2F2F2; }
+.index { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.index a { display: inline-flex; gap: 8px; align-items: baseline; padding: 8px 12px; border: 1px solid #474747; color: #F2F2F2; text-decoration: none; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+.index a:hover { border-color: #F2F2F2; }
+.index a span { font: 12px var(--font-mono), monospace; color: #9A9A9A; }
+.index a:focus-visible { outline: 2px solid #F2B33D; outline-offset: 2px; }
+
+.body { padding: 0 max(24px, calc((100% - 1344px) / 2)) 40px; }
+.module { padding: 48px 0 16px; scroll-margin-top: 16px; }
+.moduleHead { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr) auto; gap: 8px 32px; align-items: baseline; padding-bottom: 16px; border-bottom: 2px solid var(--ink); }
+.moduleHead h2 { margin: 0; font: 400 34px/40px var(--font-serif), Georgia, serif; }
+.moduleHead p { margin: 0; max-width: 720px; font-size: 16px; line-height: 25px; color: var(--ink2); }
+.open { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); text-decoration: none; white-space: nowrap; }
+.open:hover { text-decoration: underline; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.case { display: grid; grid-template-columns: minmax(0, 140px) minmax(0, 1fr) minmax(0, 300px); gap: 8px 32px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.when { padding-top: 4px; font: 13px/18px var(--font-mono), monospace; color: var(--mute); }
+.what h3 { margin: 0 0 4px; font: 400 21px/28px var(--font-serif), Georgia, serif; }
+.what p { margin: 0; max-width: 760px; font-size: 15px; line-height: 24px; color: var(--ink2); }
+.what code { padding: 0 3px; background: #F5F7FB; border: 1px solid var(--line); font: 13px var(--font-mono), monospace; font-variant-ligatures: none; color: var(--ink); }
+.side { display: flex; flex-direction: column; gap: 8px; }
+.rules { display: flex; flex-wrap: wrap; gap: 6px; }
+.rule { padding: 3px 8px; border: 1px solid #B3261E; color: #B3261E; font: 12px/16px var(--font-mono), monospace; text-decoration: none; }
+.rule:hover { background: #B3261E; color: #FFFFFF; }
+.norule { font-size: 12px; color: var(--mute); }
+.sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 20px; }
+.sources a { color: var(--ink2); }
+.sources a:hover { color: var(--blue); }
+.footnote { margin: 32px 0 0; max-width: 820px; font-size: 14px; line-height: 22px; color: var(--mute); }
+
+@media (max-width: 1000px) {
+  .moduleHead { grid-template-columns: minmax(0, 1fr); }
+  .case { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+@media (max-width: 600px) {
+  .hero h1 { font-size: 38px; line-height: 42px; }
+}

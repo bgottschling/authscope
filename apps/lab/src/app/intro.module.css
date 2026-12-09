@@ -10,7 +10,7 @@
 .home { color: var(--ink); text-decoration: none; }
 .nav { display: flex; flex-wrap: wrap; gap: 4px 28px; flex: 1 1 420px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 .nav a { color: var(--ink2); text-decoration: none; padding: 10px 0; }
-.nav a:hover { color: var(--blue); }
+.nav a:hover, .nav a[aria-current="page"] { color: var(--blue); }
 
 .primary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 24px 0 20px; background: linear-gradient(-45deg, transparent 9px, var(--blue) 9px); color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; }
 .primary:hover { background: linear-gradient(-45deg, transparent 9px, #16297A 9px); }
@@ -73,6 +73,8 @@
 .cases a { font-size: 14px; color: #F2F2F2; }
 .caseMeta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #9A9A9A; }
 .caseMeta code { font: 13px var(--font-mono), monospace; color: var(--red); }
+.allCases { align-self: flex-start; margin-top: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #F2F2F2; text-decoration: none; border-bottom: 1px solid #F2F2F2; padding-bottom: 2px; }
+.allCases:hover { color: var(--red); border-color: var(--red); }
 
 .why { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; }
 .why > div { display: flex; flex-direction: column; gap: 18px; }
@@ -86,6 +88,7 @@
 .cta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px; background: var(--blue); color: #FFFFFF; padding-top: 56px; padding-bottom: 56px; }
 .cta h2 { font-size: 40px; line-height: 46px; }
 .cta p { margin: 8px 0 0; font-size: 17px; line-height: 27px; color: #DDE4FA; }
+.ctaLink { color: #FFFFFF; }
 .ctaButton { display: inline-flex; align-items: center; min-height: 52px; padding: 0 32px 0 26px; background: linear-gradient(-45deg, transparent 11px, #FFFFFF 11px); color: var(--blue); font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; }
 
 .footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding-top: 24px; padding-bottom: 24px; font-size: 13px; color: var(--mute); }

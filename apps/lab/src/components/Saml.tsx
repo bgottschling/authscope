@@ -50,6 +50,13 @@ export function SamlModule(p: Props) {
   const [s, setS] = useState<SpSettings>(() => vulnerable(p.attack));
   const [hints, setHints] = useState(0);
   const [waiting, setWaiting] = useState<string>();
+  // A new attack (picked here, or named in the lab's address) starts from its own careless SP.
+  const [setUpFor, setSetUpFor] = useState(p.attack);
+  if (setUpFor !== p.attack) {
+    setSetUpFor(p.attack);
+    setS(vulnerable(p.attack));
+    setHints(0);
+  }
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
   const { notify, refreshSession } = p;
 
@@ -68,8 +75,6 @@ export function SamlModule(p: Props) {
 
   const pick = (a: SamlAttack) => {
     p.setAttack(a);
-    setS(vulnerable(a));
-    setHints(0);
   };
 
   const open = async (name: string, path: string, title: string) => {
