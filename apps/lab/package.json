@@ -17,7 +17,7 @@
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "jose": "^6.3.0",
-    "next": "^16.5.0",
+    "next": "^16.5.1",
     "openid-client": "^6.9.1",
     "postgres": "^4.2.0",
     "react": "^19.3.1",
